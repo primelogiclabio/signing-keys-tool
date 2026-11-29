@@ -4,7 +4,7 @@ A small Java command-line tool that creates and checks RSA key pairs for digital
 or per client. It needs nothing but a JDK: no OpenSSL, no libraries.
 
 - Package: `io.primelogiclab.tools.signingkeystool`
-- Maven: `io.primelogiclab.tools:signing-keys-tool:1.0.0`, published to `https://repo.primelogiclab.io/releases`
+- Maven: `io.primelogiclab.tools:signing-keys-tool:1.1.0`, published to `https://repo.primelogiclab.io/releases`
 - License: MIT
 - Written: 2026-10-11
 
@@ -437,7 +437,7 @@ production.
 
 | Item | Value |
 |---|---|
-| Maven coordinates | `io.primelogiclab.tools:signing-keys-tool:1.0.0` (jar) |
+| Maven coordinates | `io.primelogiclab.tools:signing-keys-tool:1.1.0` (jar) |
 | Published to | `https://repo.primelogiclab.io/releases` (Reposilite), readable without signing in |
 | Java package | `io.primelogiclab.tools.signingkeystool` |
 | Main class | `io.primelogiclab.tools.signingkeystool.SigningKeysTool` |
@@ -566,5 +566,5 @@ The steps are in the README, under [Releasing](../README.md#releasing).
 
 ---
 
-*Signing Keys Tool: project documentation, written 2026-10-11 and updated 2026-11-29 for version 1.0.0. An HTML copy of this page
+*Signing Keys Tool: project documentation, written 2026-10-11 and updated 2026-11-29 for version 1.1.0. An HTML copy of this page
 is `signing-keys-tool.html` in the same folder.*

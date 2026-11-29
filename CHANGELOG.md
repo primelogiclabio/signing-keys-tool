@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.0 (2026-11-29)
+
+No changes to the tool: the code is the same as 1.0.0. The first release made from the snapshot line (1.1.0-SNAPSHOT
+on `https://repo.primelogiclab.io/snapshots`).
+
 ## 1.0.0 (2026-11-29)
 
 The first release, on `https://repo.primelogiclab.io/releases` as `io.primelogiclab.tools:signing-keys-tool:1.0.0`:

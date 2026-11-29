@@ -44,19 +44,19 @@ jar as `signing-keys-tool.jar`, the name the launchers look for, and take the la
 release's tag:
 
 ```
-curl -fL -o signing-keys-tool.jar https://repo.primelogiclab.io/releases/io/primelogiclab/tools/signing-keys-tool/1.0.0/signing-keys-tool-1.0.0.jar
-curl -fL -o signing-keys-tool.sh https://raw.githubusercontent.com/primelogiclabio/signing-keys-tool/v1.0.0/signing-keys-tool.sh
+curl -fL -o signing-keys-tool.jar https://repo.primelogiclab.io/releases/io/primelogiclab/tools/signing-keys-tool/1.1.0/signing-keys-tool-1.1.0.jar
+curl -fL -o signing-keys-tool.sh https://raw.githubusercontent.com/primelogiclabio/signing-keys-tool/v1.1.0/signing-keys-tool.sh
 chmod +x signing-keys-tool.sh
 ```
 
 On Windows, in PowerShell:
 
 ```
-Invoke-WebRequest https://repo.primelogiclab.io/releases/io/primelogiclab/tools/signing-keys-tool/1.0.0/signing-keys-tool-1.0.0.jar -OutFile signing-keys-tool.jar
-Invoke-WebRequest https://raw.githubusercontent.com/primelogiclabio/signing-keys-tool/v1.0.0/signing-keys-tool.cmd -OutFile signing-keys-tool.cmd
+Invoke-WebRequest https://repo.primelogiclab.io/releases/io/primelogiclab/tools/signing-keys-tool/1.1.0/signing-keys-tool-1.1.0.jar -OutFile signing-keys-tool.jar
+Invoke-WebRequest https://raw.githubusercontent.com/primelogiclabio/signing-keys-tool/v1.1.0/signing-keys-tool.cmd -OutFile signing-keys-tool.cmd
 ```
 
-The Maven coordinates are `io.primelogiclab.tools:signing-keys-tool:1.0.0`. Each file has an `.asc` signature and a
+The Maven coordinates are `io.primelogiclab.tools:signing-keys-tool:1.1.0`. Each file has an `.asc` signature and a
 `.sha1` checksum next to it. What each version changed is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Build
