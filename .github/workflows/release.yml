@@ -1,0 +1,64 @@
+name: Release
+
+# Pushing a vX.Y.Z tag builds signing-keys-tool on JDK 8 (the oldest Java it supports, as in build.yml), runs the
+# tests, signs every file and deploys them to https://repo.primelogiclab.io/releases (Reposilite): the jar, the pom,
+# a sources jar and a javadoc jar, each with an .asc signature. They are public as soon as the upload ends.
+#
+# The tag must match <version> in pom.xml, and that version must not be a SNAPSHOT.
+#
+# Needs four repository secrets:
+#   REPO_TOKEN_NAME, REPO_TOKEN_SECRET  a Reposilite token with write access to
+#                                       /releases/io/primelogiclab/tools/signing-keys-tool
+#   GPG_PRIVATE_KEY                     the ASCII-armored secret key that signs releases
+#   GPG_PASSPHRASE                      its passphrase
+#
+# Redeploys are refused, so if an upload breaks off halfway, delete that version's files in the Reposilite
+# dashboard before re-running the job.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the tag
+        run: |
+          if ! [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME isn't vX.Y.Z"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '8'
+          cache: maven
+          server-id: primelogiclab-releases
+          server-username-env-var: REPO_TOKEN_NAME
+          server-password-env-var: REPO_TOKEN_SECRET
+
+      - name: Check the tag matches the pom
+        run: |
+          version=$(mvn -B -ntp -q help:evaluate -Dexpression=project.version -DforceStdout)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME doesn't match version $version in pom.xml"
+            exit 1
+          fi
+
+      # The OpenPGP tests import a generated key into GnuPG, which is on the runner; this makes them fail
+      # rather than skip if it ever goes missing. The release files are signed by Bouncy Castle inside the
+      # gpg plugin (gpg.signer=bc), from MAVEN_GPG_KEY, so the key never goes into a GnuPG keyring here.
+      - name: Build, test, sign and deploy
+        env:
+          SIGNING_KEYS_REQUIRE_GPG: 'true'
+          REPO_TOKEN_NAME: ${{ secrets.REPO_TOKEN_NAME }}
+          REPO_TOKEN_SECRET: ${{ secrets.REPO_TOKEN_SECRET }}
+          MAVEN_GPG_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          MAVEN_GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+        run: mvn -B -ntp -Prelease deploy -Dgpg.signer=bc

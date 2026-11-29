@@ -336,7 +336,7 @@
     <p class="lede">A small Java command-line tool that creates and checks RSA key pairs for digital signatures, one pair per environment or per client. It needs nothing but a JDK: no OpenSSL, no libraries.</p>
     <ul class="chips">
       <li>Package <b>io.primelogiclab.tools.signingkeystool</b></li>
-      <li>Maven <b>io.primelogiclab.tools:signing-keys-tool:1.0</b></li>
+      <li>Maven <b>io.primelogiclab.tools:signing-keys-tool:1.0.0</b>, on <code>https://repo.primelogiclab.io/releases</code></li>
       <li>License <b>MIT</b></li>
       <li>Written <b>2026-10-11</b></li>
     </ul>
@@ -345,7 +345,7 @@
       <div class="stat"><div class="n">Java 8+</div><div class="l">compiled for Java 8, runs on newer JDKs</div></div>
       <div class="stat"><div class="n">3 files</div><div class="l">per pair: private key, public key, certificate</div></div>
       <div class="stat"><div class="n">5 years</div><div class="l">default lifetime (1825 days, up to 3650)</div></div>
-      <div class="stat"><div class="n">39 tests</div><div class="l">0 failures on the last build (1 skipped on Windows)</div></div>
+      <div class="stat"><div class="n">67 tests</div><div class="l">0 failures on the last build (2 skipped on Windows)</div></div>
     </div>
   </div>
 </header>
@@ -698,7 +698,8 @@ signing-keys-tool: creates and checks RSA key pairs for digital signatures (SHA2
   <div class="table-wrap"><table>
     <thead><tr><th>Item</th><th>Value</th></tr></thead>
     <tbody>
-      <tr><td>Maven coordinates</td><td><code>io.primelogiclab.tools:signing-keys-tool:1.0</code> (jar)</td></tr>
+      <tr><td>Maven coordinates</td><td><code>io.primelogiclab.tools:signing-keys-tool:1.0.0</code> (jar)</td></tr>
+      <tr><td>Published to</td><td><code>https://repo.primelogiclab.io/releases</code> (Reposilite), readable without signing in</td></tr>
       <tr><td>Java package</td><td><code>io.primelogiclab.tools.signingkeystool</code></td></tr>
       <tr><td>Main class</td><td><code>io.primelogiclab.tools.signingkeystool.SigningKeysTool</code></td></tr>
       <tr><td>Build output</td><td><code>signing-keys-tool.jar</code> in the project folder, not <code>target/</code>. It's git-ignored.</td></tr>
@@ -709,9 +710,9 @@ signing-keys-tool: creates and checks RSA key pairs for digital signatures (SHA2
   </table></div>
 
   <h3>Tests</h3>
-  <p><code>SigningKeysToolTest</code> runs the tool end to end. Each test calls <code>SigningKeysTool.run(...)</code> with captured output streams in a temporary folder. The expiry tests swap in a <code>Clock</code> moved forward in time, so they can test "29 days left", "31 days left" and "expired" without waiting. The 39 tests cover file layout, name validation, overwrite protection, file permissions, fingerprints, PKCS#1 detection, the expiry rules and cleanup of the temp keystore.</p>
-  <div class="callout ok"><span class="t">Last verified build: 2026-10-11</span>
-    <p>JDK 21.0.2 and Maven 3.9.16 on Windows. <code>mvn clean package</code> ran 39 tests: 0 failures, 0 errors, 1 skipped. The skipped test checks file permissions that only apply on another type of file system, so it doesn't run on Windows. The jar's manifest names <code>io.primelogiclab.tools.signingkeystool.SigningKeysTool</code> as its main class.</p>
+  <p>There are two test classes, 67 tests in all. <code>SigningKeysToolTest</code> (39 tests) runs the tool end to end. Each test calls <code>SigningKeysTool.run(...)</code> with captured output streams in a temporary folder. The expiry tests swap in a <code>Clock</code> moved forward in time, so they can test "29 days left", "31 days left" and "expired" without waiting. Its tests cover file layout, name validation, overwrite protection, file permissions, fingerprints, PKCS#1 detection, the expiry rules and cleanup of the temp keystore. <code>OpenPgpTest</code> (28 tests) covers <code>--type openpgp</code>: it imports the generated keys into GnuPG and signs and verifies with them, and skips those steps when <code>gpg</code> is missing, unless <code>SIGNING_KEYS_REQUIRE_GPG=true</code> (as in CI).</p>
+  <div class="callout ok"><span class="t">Last verified build: 2026-11-29</span>
+    <p>JDK 1.8.0_501 and Maven 3.9.16 on Windows. The release build (<code>mvn -Prelease clean deploy</code>, into a local folder and signed with a throwaway key) ran 67 tests: 0 failures, 0 errors, 2 skipped. The two skipped tests check file permissions that only apply on a POSIX file system, so they don't run on Windows. It produced the jar, the pom, a sources jar and a javadoc jar, each with an <code>.asc</code> signature that <code>gpg --verify</code> accepts. The jar's manifest names <code>io.primelogiclab.tools.signingkeystool.SigningKeysTool</code> as its main class, and the jar carries <code>META-INF/LICENSE</code>.</p>
   </div>
 
   <h3>Continuous integration</h3>
@@ -722,6 +723,9 @@ signing-keys-tool: creates and checks RSA key pairs for digital signatures (SHA2
     <li>The Ubuntu job uploads <code>signing-keys-tool.jar</code> and both launchers as a download kept for 30 days, so the tool can be tried without building it.</li>
     <li>When a test fails, the job uploads <code>target/surefire-reports</code>.</li>
   </ul>
+
+  <h3>Releases</h3>
+  <p><code>.github/workflows/release.yml</code> runs when a <code>vX.Y.Z</code> tag is pushed. It checks that the tag matches <code>&lt;version&gt;</code> in <code>pom.xml</code>, then builds on Temurin Java 8 and runs <code>mvn -B -ntp -Prelease deploy -Dgpg.signer=bc</code>. The <code>release</code> profile refuses a SNAPSHOT or a version that isn't X.Y.Z, adds a sources jar and a javadoc jar, and signs every file with the OpenPGP key in the <code>GPG_PRIVATE_KEY</code> secret (Bouncy Castle inside the gpg plugin, so no GnuPG keyring is involved). The files go to <code>https://repo.primelogiclab.io/releases/io/primelogiclab/tools/signing-keys-tool/&lt;version&gt;/</code>, which anyone can read. The repository refuses redeploys, so a released version is never replaced: fix a mistake with a new version. The steps are in the README, under <a href="../README.md#releasing">Releasing</a>.</p>
 </section>
 
 <!-- 10 -->
@@ -778,15 +782,18 @@ signing-keys-tool: creates and checks RSA key pairs for digital signatures (SHA2
     <li><a href="../LICENSE">LICENSE</a><span class="why">The MIT license.</span></li>
     <li><a href="../pom.xml">pom.xml</a><span class="why">Coordinates, Java 8 target, main class, JUnit version.</span></li>
     <li><a href="../.github/workflows/build.yml">.github/workflows/build.yml</a><span class="why">The CI workflow.</span></li>
+    <li><a href="../.github/workflows/release.yml">.github/workflows/release.yml</a><span class="why">The release workflow.</span></li>
+    <li><a href="../CHANGELOG.md">CHANGELOG.md</a><span class="why">What each version changed.</span></li>
     <li><a href="../src/main/java/io/primelogiclab/tools/signingkeystool/">src/main/java/io/primelogiclab/tools/signingkeystool/</a><span class="why">SigningKeysTool, KeyFiles, Keytool, Pem and the two exceptions.</span></li>
-    <li><a href="../src/test/java/io/primelogiclab/tools/signingkeystool/SigningKeysToolTest.java">SigningKeysToolTest.java</a><span class="why">The 39 tests.</span></li>
+    <li><a href="../src/test/java/io/primelogiclab/tools/signingkeystool/SigningKeysToolTest.java">SigningKeysToolTest.java</a><span class="why">The end-to-end tests of the RSA pairs.</span></li>
+    <li><a href="../src/test/java/io/primelogiclab/tools/signingkeystool/OpenPgpTest.java">OpenPgpTest.java</a><span class="why">The OpenPGP tests.</span></li>
   </ul>
 </section>
 
 </main>
 
 <footer>
-  <div class="wrap">Signing Keys Tool: project documentation · written 2026-10-11 from the source at version 1.0 · a Markdown copy of this page is <code>signing-keys-tool.md</code> in the same folder.</div>
+  <div class="wrap">Signing Keys Tool: project documentation · written 2026-10-11 and updated 2026-11-29 for version 1.0.0 · a Markdown copy of this page is <code>signing-keys-tool.md</code> in the same folder.</div>
 </footer>
 
 <button class="nav-btn" type="button" id="navBtn" aria-expanded="false" aria-controls="navPanel">

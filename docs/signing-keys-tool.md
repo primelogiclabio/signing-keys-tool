@@ -4,7 +4,7 @@ A small Java command-line tool that creates and checks RSA key pairs for digital
 or per client. It needs nothing but a JDK: no OpenSSL, no libraries.
 
 - Package: `io.primelogiclab.tools.signingkeystool`
-- Maven: `io.primelogiclab.tools:signing-keys-tool:1.0`
+- Maven: `io.primelogiclab.tools:signing-keys-tool:1.0.0`, published to `https://repo.primelogiclab.io/releases`
 - License: MIT
 - Written: 2026-10-11
 
@@ -14,7 +14,7 @@ or per client. It needs nothing but a JDK: no OpenSSL, no libraries.
 | Java | Compiled for Java 8, runs on newer JDKs |
 | Files per pair | 3: private key, public key, certificate |
 | Default lifetime | 5 years (1825 days, up to 3650) |
-| Tests | 39, 0 failures on the last build (1 skipped on Windows) |
+| Tests | 67, 0 failures on the last build (2 skipped on Windows) |
 
 ## Contents
 
@@ -437,7 +437,8 @@ production.
 
 | Item | Value |
 |---|---|
-| Maven coordinates | `io.primelogiclab.tools:signing-keys-tool:1.0` (jar) |
+| Maven coordinates | `io.primelogiclab.tools:signing-keys-tool:1.0.0` (jar) |
+| Published to | `https://repo.primelogiclab.io/releases` (Reposilite), readable without signing in |
 | Java package | `io.primelogiclab.tools.signingkeystool` |
 | Main class | `io.primelogiclab.tools.signingkeystool.SigningKeysTool` |
 | Build output | `signing-keys-tool.jar` in the project folder, not `target/`. It's git-ignored. |
@@ -447,15 +448,19 @@ production.
 
 ### Tests
 
-`SigningKeysToolTest` runs the tool end to end. Each test calls `SigningKeysTool.run(...)` with captured output
+There are two test classes, 67 tests in all. `SigningKeysToolTest` (39 tests) runs the tool end to end. Each test calls `SigningKeysTool.run(...)` with captured output
 streams in a temporary folder. The expiry tests swap in a `Clock` moved forward in time, so they can test "29 days
-left", "31 days left" and "expired" without waiting. The 39 tests cover file layout, name validation, overwrite
+left", "31 days left" and "expired" without waiting. Its tests cover file layout, name validation, overwrite
 protection, file permissions, fingerprints, PKCS#1 detection, the expiry rules and cleanup of the temp keystore.
+`OpenPgpTest` (28 tests) covers `--type openpgp`: it imports the generated keys into GnuPG and signs and verifies with
+them, and skips those steps when `gpg` is missing, unless `SIGNING_KEYS_REQUIRE_GPG=true` (as in CI).
 
-> **Last verified build: 2026-10-11.** JDK 21.0.2 and Maven 3.9.16 on Windows. `mvn clean package` ran 39 tests:
-> 0 failures, 0 errors, 1 skipped. The skipped test checks file permissions that only apply on another type of file
-> system, so it doesn't run on Windows. The jar's manifest names
-> `io.primelogiclab.tools.signingkeystool.SigningKeysTool` as its main class.
+> **Last verified build: 2026-11-29.** JDK 1.8.0_501 and Maven 3.9.16 on Windows. The release build
+> (`mvn -Prelease clean deploy`, into a local folder and signed with a throwaway key) ran 67 tests: 0 failures,
+> 0 errors, 2 skipped. The two skipped tests check file permissions that only apply on a POSIX file system, so they
+> don't run on Windows. It produced the jar, the pom, a sources jar and a javadoc jar, each with an `.asc` signature
+> that `gpg --verify` accepts. The jar's manifest names `io.primelogiclab.tools.signingkeystool.SigningKeysTool` as its
+> main class, and the jar carries `META-INF/LICENSE`.
 
 ### Continuous integration
 
@@ -467,6 +472,16 @@ protection, file permissions, fingerprints, PKCS#1 detection, the expiry rules a
 - The Ubuntu job uploads `signing-keys-tool.jar` and both launchers as a download kept for 30 days, so the tool can be
   tried without building it.
 - When a test fails, the job uploads `target/surefire-reports`.
+
+### Releases
+
+`.github/workflows/release.yml` runs when a `vX.Y.Z` tag is pushed. It checks that the tag matches `<version>` in
+`pom.xml`, then builds on Temurin Java 8 and runs `mvn -B -ntp -Prelease deploy -Dgpg.signer=bc`. The `release` profile
+refuses a SNAPSHOT or a version that isn't X.Y.Z, adds a sources jar and a javadoc jar, and signs every file with the
+OpenPGP key in the `GPG_PRIVATE_KEY` secret (Bouncy Castle inside the gpg plugin, so no GnuPG keyring is involved). The
+files go to `https://repo.primelogiclab.io/releases/io/primelogiclab/tools/signing-keys-tool/<version>/`, which anyone
+can read. The repository refuses redeploys, so a released version is never replaced: fix a mistake with a new version.
+The steps are in the README, under [Releasing](../README.md#releasing).
 
 ## 10. Limits and open questions
 
@@ -541,12 +556,15 @@ protection, file permissions, fingerprints, PKCS#1 detection, the expiry rules a
 - [LICENSE](../LICENSE): the MIT license.
 - [pom.xml](../pom.xml): coordinates, Java 8 target, main class, JUnit version.
 - [.github/workflows/build.yml](../.github/workflows/build.yml): the CI workflow.
+- [.github/workflows/release.yml](../.github/workflows/release.yml): the release workflow.
+- [CHANGELOG.md](../CHANGELOG.md): what each version changed.
 - [src/main/java/io/primelogiclab/tools/signingkeystool/](../src/main/java/io/primelogiclab/tools/signingkeystool/):
   SigningKeysTool, KeyFiles, Keytool, Pem and the two exceptions.
-- [SigningKeysToolTest.java](../src/test/java/io/primelogiclab/tools/signingkeystool/SigningKeysToolTest.java): the 39
-  tests.
+- [SigningKeysToolTest.java](../src/test/java/io/primelogiclab/tools/signingkeystool/SigningKeysToolTest.java): the end-to-end
+  tests of the RSA pairs, and [OpenPgpTest.java](../src/test/java/io/primelogiclab/tools/signingkeystool/OpenPgpTest.java):
+  the OpenPGP tests.
 
 ---
 
-*Signing Keys Tool: project documentation, written 2026-10-11 from the source at version 1.0. An HTML copy of this page
+*Signing Keys Tool: project documentation, written 2026-10-11 and updated 2026-11-29 for version 1.0.0. An HTML copy of this page
 is `signing-keys-tool.html` in the same folder.*
