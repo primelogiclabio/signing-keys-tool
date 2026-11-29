@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Builds target/signing-keys-tool-<version>.jar, and copies it to signing-keys-tool.jar in this folder: mvn package -->
+<!-- Builds target/signing-keys-tool-<version>.jar, and copies it to signing-keys-tool.jar in this folder: mvn package
+     Releases are built by .github/workflows/release.yml from a vX.Y.Z tag that matches <version>, with -Prelease. -->
 <project xmlns="http://maven.apache.org/POM/4.0.0"
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
@@ -7,10 +8,12 @@
 
     <groupId>io.primelogiclab.tools</groupId>
     <artifactId>signing-keys-tool</artifactId>
-    <version>1.0</version>
+    <version>1.0.0</version>
     <packaging>jar</packaging>
     <name>Signing Keys Tool</name>
     <description>Creates and checks RSA key pairs (PEM files) for digital signatures with SHA256withRSA (RS256 in JWTs), one pair per environment or client, and OpenPGP keys for signing Maven Central releases.</description>
+
+    <url>https://github.com/primelogiclabio/signing-keys-tool</url>
 
     <licenses>
         <license>
@@ -19,6 +22,40 @@
             <distribution>repo</distribution>
         </license>
     </licenses>
+
+    <developers>
+        <developer>
+            <id>primehojox</id>
+            <name>Andrew H</name>
+            <organization>primelogiclabio</organization>
+            <organizationUrl>https://github.com/primelogiclabio</organizationUrl>
+        </developer>
+    </developers>
+
+    <scm>
+        <connection>scm:git:https://github.com/primelogiclabio/signing-keys-tool.git</connection>
+        <developerConnection>scm:git:https://github.com/primelogiclabio/signing-keys-tool.git</developerConnection>
+        <url>https://github.com/primelogiclabio/signing-keys-tool</url>
+        <tag>HEAD</tag>
+    </scm>
+
+    <issueManagement>
+        <system>GitHub Issues</system>
+        <url>https://github.com/primelogiclabio/signing-keys-tool/issues</url>
+    </issueManagement>
+
+    <!-- Releases go to repo.primelogiclab.io (Reposilite), which anyone can read. The ids match the <server>
+         entries in settings.xml; the release workflow writes its own from the repository's secrets. -->
+    <distributionManagement>
+        <repository>
+            <id>primelogiclab-releases</id>
+            <url>https://repo.primelogiclab.io/releases</url>
+        </repository>
+        <snapshotRepository>
+            <id>primelogiclab-snapshots</id>
+            <url>https://repo.primelogiclab.io/snapshots</url>
+        </snapshotRepository>
+    </distributionManagement>
 
     <properties>
         <!-- Java 8 bytecode, so the jar also runs on servers that are still on Java 8 -->
@@ -38,6 +75,16 @@
     </dependencies>
 
     <build>
+        <resources>
+            <!-- the license travels with the jar -->
+            <resource>
+                <directory>${project.basedir}</directory>
+                <targetPath>META-INF</targetPath>
+                <includes>
+                    <include>LICENSE</include>
+                </includes>
+            </resource>
+        </resources>
         <plugins>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
@@ -74,6 +121,94 @@
                     </execution>
                 </executions>
             </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-deploy-plugin</artifactId>
+                <version>3.1.4</version>
+            </plugin>
         </plugins>
     </build>
+
+    <profiles>
+        <!-- -Prelease: what a release uploads besides the jar and the pom. A sources jar and a javadoc jar, and an
+             .asc signature for every file. The release workflow passes the key in MAVEN_GPG_KEY and its passphrase in
+             MAVEN_GPG_PASSPHRASE, with -Dgpg.signer=bc so GnuPG is not needed. To try it without signing, add
+             -Dgpg.skip. -->
+        <profile>
+            <id>release</id>
+            <build>
+                <plugins>
+                    <!-- The repository refuses redeploys, so a version that is wrong can't be replaced -->
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-enforcer-plugin</artifactId>
+                        <version>3.5.0</version>
+                        <executions>
+                            <execution>
+                                <id>release-checks</id>
+                                <goals>
+                                    <goal>enforce</goal>
+                                </goals>
+                                <configuration>
+                                    <rules>
+                                        <requireReleaseVersion>
+                                            <message>A release can't be a SNAPSHOT version</message>
+                                        </requireReleaseVersion>
+                                        <requireProperty>
+                                            <property>project.version</property>
+                                            <regex>\d+\.\d+\.\d+</regex>
+                                            <regexMessage>Version ${project.version} isn't X.Y.Z</regexMessage>
+                                        </requireProperty>
+                                    </rules>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-source-plugin</artifactId>
+                        <version>3.3.1</version>
+                        <executions>
+                            <execution>
+                                <id>attach-sources</id>
+                                <goals>
+                                    <goal>jar-no-fork</goal>
+                                </goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-javadoc-plugin</artifactId>
+                        <version>3.11.2</version>
+                        <configuration>
+                            <quiet>true</quiet>
+                        </configuration>
+                        <executions>
+                            <execution>
+                                <id>attach-javadocs</id>
+                                <goals>
+                                    <goal>jar</goal>
+                                </goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-gpg-plugin</artifactId>
+                        <version>3.2.8</version>
+                        <executions>
+                            <execution>
+                                <id>sign-artifacts</id>
+                                <phase>verify</phase>
+                                <goals>
+                                    <goal>sign</goal>
+                                </goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
 </project>

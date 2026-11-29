@@ -34,8 +34,30 @@ its owner, a read-back check, a fingerprint to compare copies, and expiry warnin
 
 - **Java 8 or later, with `keytool`** to run it. `keytool` comes with a standard JDK or JRE, next to `java`. `generate`
   uses it to sign the certificate. A stripped-down runtime may not have it, and `generate` then says so.
-- **Maven** to build it.
+- **Maven**, only to build it yourself.
 - **Windows or Linux.** The jar is the same on both.
+
+## Download
+
+Releases are published to `https://repo.primelogiclab.io/releases`, which anyone can read without signing in. Save the
+jar as `signing-keys-tool.jar`, the name the launchers look for, and take the launcher for your system from the
+release's tag:
+
+```
+curl -fL -o signing-keys-tool.jar https://repo.primelogiclab.io/releases/io/primelogiclab/tools/signing-keys-tool/1.0.0/signing-keys-tool-1.0.0.jar
+curl -fL -o signing-keys-tool.sh https://raw.githubusercontent.com/primelogiclabio/signing-keys-tool/v1.0.0/signing-keys-tool.sh
+chmod +x signing-keys-tool.sh
+```
+
+On Windows, in PowerShell:
+
+```
+Invoke-WebRequest https://repo.primelogiclab.io/releases/io/primelogiclab/tools/signing-keys-tool/1.0.0/signing-keys-tool-1.0.0.jar -OutFile signing-keys-tool.jar
+Invoke-WebRequest https://raw.githubusercontent.com/primelogiclabio/signing-keys-tool/v1.0.0/signing-keys-tool.cmd -OutFile signing-keys-tool.cmd
+```
+
+The Maven coordinates are `io.primelogiclab.tools:signing-keys-tool:1.0.0`. Each file has an `.asc` signature and a
+`.sha1` checksum next to it. What each version changed is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Build
 
@@ -229,6 +251,37 @@ Signatures Central already accepted stay valid.
 | 2 | The command line is wrong. The tool prints the usage text. |
 
 The launchers pass these codes through.
+
+## Releasing
+
+Pushing a `vX.Y.Z` tag runs [.github/workflows/release.yml](.github/workflows/release.yml). It builds on Java 8, runs
+the tests, signs every file and deploys the jar, the pom, a sources jar and a javadoc jar to
+`https://repo.primelogiclab.io/releases`. The repository refuses redeploys, so a version, once released, is never
+replaced.
+
+1. On a branch, set `<version>` in `pom.xml` to the release (`X.Y.Z`, no `-SNAPSHOT`), add the version to
+   [CHANGELOG.md](CHANGELOG.md) and update the version in this README's Download section and in
+   [docs/signing-keys-tool.md](docs/signing-keys-tool.md). Merge it.
+2. Tag the merge commit on `main` and push the tag:
+
+   ```
+   git tag -a vX.Y.Z -m "signing-keys-tool X.Y.Z"
+   git push origin vX.Y.Z
+   ```
+
+3. Watch the Release run in the Actions tab. When it is green the files are public under
+   `https://repo.primelogiclab.io/releases/io/primelogiclab/tools/signing-keys-tool/X.Y.Z/`.
+
+The workflow needs four repository secrets: `REPO_TOKEN_NAME` and `REPO_TOKEN_SECRET` (a Reposilite token with write
+access to `/releases/io/primelogiclab/tools/signing-keys-tool`), and `GPG_PRIVATE_KEY` and `GPG_PASSPHRASE` (the
+ASCII-armored OpenPGP secret key that signs releases, and its passphrase). If an upload breaks off halfway, delete that
+version's files in the Reposilite dashboard before re-running the job.
+
+To try a release build without uploading or signing anything:
+
+```
+mvn -Prelease clean deploy -Dgpg.skip -DaltDeploymentRepository=local::file:///tmp/signing-keys-tool-repo
+```
 
 ## License
 
