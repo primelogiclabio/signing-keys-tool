@@ -1,10 +1,17 @@
 name: Release
 
-# Pushing a vX.Y.Z tag builds signing-keys-tool on JDK 8 (the oldest Java it supports, as in build.yml), runs the
-# tests, signs every file and deploys them to https://repo.primelogiclab.io/releases (Reposilite): the jar, the pom,
-# a sources jar and a javadoc jar, each with an .asc signature. They are public as soon as the upload ends.
+# Pushing a vX.Y.Z tag builds signing-keys-tool in both flavors, runs the tests, signs every file and deploys them
+# to https://repo.primelogiclab.io/releases (Reposilite): for each flavor the jar, the pom, a sources jar and a
+# javadoc jar, each with an .asc signature. They are public as soon as the upload ends.
 #
-# The tag must match <version> in pom.xml, and that version must not be a SNAPSHOT.
+#   X.Y.Z-jdk8  Java 8 to 20. Built and tested on JDK 8 (the jdk8 profile).
+#   X.Y.Z       Java 21 and later. Built on JDK 25 with --release 21, so the ML-DSA tests run against it
+#               (ML-DSA is in the JDK from Java 24, and in Java 21 from update 21.0.13).
+#
+# The two jobs run one after the other, Java 8 flavor first, so they never write the artifact's
+# maven-metadata.xml at the same time, and its <release> ends at X.Y.Z.
+#
+# The tag must match <revision> in pom.xml.
 #
 # Needs four repository secrets:
 #   REPO_TOKEN_NAME, REPO_TOKEN_SECRET  a Reposilite token with write access to
@@ -23,7 +30,15 @@ permissions:
 
 jobs:
   publish:
+    name: Upload ${{ matrix.flavor.name }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: true
+      max-parallel: 1
+      matrix:
+        flavor:
+          - { name: 'Java 8 flavor', java: '8', profiles: 'release,jdk8', changelist: '-jdk8', mldsa: 'false' }
+          - { name: 'Java 21 flavor', java: '25', profiles: 'release', changelist: '', mldsa: 'true' }
     steps:
       - name: Check the tag
         run: |
@@ -37,7 +52,7 @@ jobs:
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: '8'
+          java-version: ${{ matrix.flavor.java }}
           cache: maven
           server-id: primelogiclab-releases
           server-username-env-var: REPO_TOKEN_NAME
@@ -45,20 +60,24 @@ jobs:
 
       - name: Check the tag matches the pom
         run: |
-          version=$(mvn -B -ntp -q help:evaluate -Dexpression=project.version -DforceStdout)
-          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME doesn't match version $version in pom.xml"
+          revision=$(mvn -B -ntp -q help:evaluate -Dexpression=revision -DforceStdout)
+          if [ "v$revision" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME doesn't match revision $revision in pom.xml"
             exit 1
           fi
 
       # The OpenPGP tests import a generated key into GnuPG, which is on the runner; this makes them fail
-      # rather than skip if it ever goes missing. The release files are signed by Bouncy Castle inside the
-      # gpg plugin (gpg.signer=bc), from MAVEN_GPG_KEY, so the key never goes into a GnuPG keyring here.
+      # rather than skip if it ever goes missing, and on JDK 25 the same goes for the ML-DSA tests. The
+      # release files are signed by Bouncy Castle inside the gpg plugin (gpg.signer=bc), from MAVEN_GPG_KEY,
+      # so the key never goes into a GnuPG keyring here.
       - name: Build, test, sign and deploy
         env:
           SIGNING_KEYS_REQUIRE_GPG: 'true'
+          SIGNING_KEYS_REQUIRE_MLDSA: ${{ matrix.flavor.mldsa }}
           REPO_TOKEN_NAME: ${{ secrets.REPO_TOKEN_NAME }}
           REPO_TOKEN_SECRET: ${{ secrets.REPO_TOKEN_SECRET }}
           MAVEN_GPG_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
           MAVEN_GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
-        run: mvn -B -ntp -Prelease deploy -Dgpg.signer=bc
+          PROFILES: ${{ matrix.flavor.profiles }}
+          CHANGELIST: ${{ matrix.flavor.changelist }}
+        run: mvn -B -ntp -P"$PROFILES" deploy -Drevision="${GITHUB_REF_NAME#v}" -Dchangelist="$CHANGELIST" -Dgpg.signer=bc

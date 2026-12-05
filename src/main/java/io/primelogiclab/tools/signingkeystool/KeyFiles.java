@@ -17,7 +17,9 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.nio.file.attribute.UserPrincipal;
 import java.security.GeneralSecurityException;
 import java.security.KeyFactory;
+import java.security.KeyPairGenerator;
 import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.security.PrivateKey;
 import java.security.PublicKey;
 import java.security.Signature;
@@ -46,13 +48,18 @@ import java.util.regex.Pattern;
  * The key files carry no expiry, so the third file is a self-signed X.509 certificate for the same public key,
  * and its notAfter date is the pair's expiry. Apps that sign or verify do not need to read it. It is there so
  * check() can warn before the pair runs out.
+ *
+ * A pair is RSA (SHA256withRSA, the RS256 of JWTs) or ML-DSA (FIPS 204, post-quantum). The files are the same
+ * three for both; check() tells them apart by the algorithm in the public key. ML-DSA is in the JDK from Java 24, and
+ * in Java 21 from update 21.0.13. It is reached only by its name, so this class still compiles and runs on Java 8 and
+ * says so when ML-DSA is missing.
  */
 final class KeyFiles {
 
     /** The start of the file names when --name is not given. */
     static final String DEFAULT_NAME = "signing";
-    /** The key size when --bits is not given: the smallest that RS256 allows. */
-    static final int DEFAULT_BITS = 2048;
+    /** The RSA key size when --bits is not given: 128-bit security, the level NIST asks of new keys. */
+    static final int DEFAULT_BITS = 3072;
     /** The key sizes generate accepts. */
     static final int[] ALLOWED_BITS = {2048, 3072, 4096};
     /** How long a pair is valid when --days is not given: 5 years. */
@@ -61,6 +68,62 @@ final class KeyFiles {
     static final int MAX_DAYS = 3650;
     /** check() reports an expiry this close, or closer, as a warning. */
     static final int WARN_DAYS = 30;
+    /** The ML-DSA levels generate accepts (FIPS 204 parameter sets ML-DSA-44, -65 and -87). */
+    static final int[] ML_DSA_LEVELS = {44, 65, 87};
+    /** The ML-DSA level when --level is not given: NIST security category 3. */
+    static final int DEFAULT_ML_DSA_LEVEL = 65;
+    /**
+     * NIST IR 8547 deprecates RSA signatures after 2030: from this moment on, an RSA key is deprecated. generate
+     * warns about an RSA key that is still valid then, and check warns about every RSA key once it has come.
+     */
+    static final Instant RSA_DEPRECATED_FROM = Instant.parse("2031-01-01T00:00:00Z");
+    /** NIST IR 8547 disallows RSA signatures after 2035: generate refuses an RSA key that would still be valid then. */
+    static final Instant RSA_DISALLOWED_FROM = Instant.parse("2036-01-01T00:00:00Z");
+
+    /** The DER of the rsaEncryption OID (1.2.840.113549.1.1.1), as it starts a public key's algorithm. */
+    private static final byte[] RSA_OID = {
+        0x06, 0x09, 0x2A, (byte) 0x86, 0x48, (byte) 0x86, (byte) 0xF7, 0x0D, 0x01, 0x01, 0x01};
+    /** The DER of the ML-DSA OIDs (2.16.840.1.101.3.4.3.17, .18, .19) without the last byte, which is the level. */
+    private static final byte[] ML_DSA_OID_PREFIX = {
+        0x06, 0x09, 0x60, (byte) 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x03};
+
+    /** The kind of pair: RSA of a size in bits, or ML-DSA at a level. */
+    static final class Kind {
+        /** True for ML-DSA, false for RSA. */
+        final boolean mlDsa;
+        /** The RSA size in bits, or the ML-DSA level (44, 65 or 87). */
+        final int size;
+
+        private Kind(boolean mlDsa, int size) {
+            this.mlDsa = mlDsa;
+            this.size = size;
+        }
+
+        static Kind rsa(int bits) {
+            return new Kind(false, bits);
+        }
+
+        static Kind mlDsa(int level) {
+            return new Kind(true, level);
+        }
+
+        /** The name keytool takes for -keyalg: RSA, or ML-DSA-44, ML-DSA-65 or ML-DSA-87. */
+        String keytoolAlgorithm() {
+            return mlDsa ? "ML-DSA-" + size : "RSA";
+        }
+
+        /** The name the command line uses for --type: rsa or ml-dsa. */
+        String typeName() {
+            return mlDsa ? "ml-dsa" : "rsa";
+        }
+
+        /** What the command line prints on its "key" line. */
+        String describe() {
+            return mlDsa
+                    ? "ML-DSA-" + size + " (FIPS 204, post-quantum; JWT alg ML-DSA-" + size + ")"
+                    : "RSA " + size + " bits (SHA256withRSA / RS256)";
+        }
+    }
 
     /** Used to round the time left up to whole days. */
     private static final long MILLIS_PER_DAY = 24L * 60 * 60 * 1000;
@@ -73,8 +136,8 @@ final class KeyFiles {
 
     /** What check() found, for the command line to print. */
     static final class Report {
-        /** The size of the public key, in bits. */
-        final int bits;
+        /** The kind of pair, with the size of an RSA key in bits. */
+        final Kind kind;
         /** The public key's fingerprint. See {@link KeyFiles#fingerprint(PublicKey)}. */
         final String fingerprint;
         /** True when the private key was present and signed what the public key verified. */
@@ -84,8 +147,8 @@ final class KeyFiles {
         /** Whole days left until notAfter, rounded up. Only meaningful when notAfter is not null. */
         final long daysLeft;
 
-        Report(int bits, String fingerprint, boolean pairChecked, Instant notAfter, long daysLeft) {
-            this.bits = bits;
+        Report(Kind kind, String fingerprint, boolean pairChecked, Instant notAfter, long daysLeft) {
+            this.kind = kind;
             this.fingerprint = fingerprint;
             this.pairChecked = pairChecked;
             this.notAfter = notAfter;
@@ -149,6 +212,63 @@ final class KeyFiles {
         return false;
     }
 
+    /** True when generate accepts this ML-DSA level. See {@link #ML_DSA_LEVELS}. */
+    static boolean isAllowedLevel(int level) {
+        for (int allowed : ML_DSA_LEVELS) {
+            if (allowed == level) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * The most days an RSA key made now can be valid and still expire before {@link #RSA_DISALLOWED_FROM}, or 0
+     * when there are none left.
+     */
+    static int maxRsaDays(Instant now) {
+        if (!now.isBefore(RSA_DISALLOWED_FROM)) {
+            return 0;
+        }
+        long millis = Duration.between(now, RSA_DISALLOWED_FROM).toMillis();
+        return (int) Math.min(MAX_DAYS, (millis - 1) / MILLIS_PER_DAY);
+    }
+
+    /**
+     * The most days an RSA key made now can be valid and still expire before {@link #RSA_DEPRECATED_FROM}, or 0
+     * when there are none left. The warning about an RSA key that outlives 2030 suggests this as --days.
+     */
+    static int daysToRsaDeprecation(Instant now) {
+        if (!now.isBefore(RSA_DEPRECATED_FROM)) {
+            return 0;
+        }
+        return (int) ((Duration.between(now, RSA_DEPRECATED_FROM).toMillis() - 1) / MILLIS_PER_DAY);
+    }
+
+    /**
+     * True when this JVM has ML-DSA: Java 24 or later, or Java 21 from update 21.0.13. It is looked up by name, so
+     * other JVMs just say no.
+     */
+    static boolean mlDsaAvailable() {
+        try {
+            KeyPairGenerator.getInstance("ML-DSA-65");
+            Signature.getInstance("ML-DSA");
+            KeyFactory.getInstance("ML-DSA");
+            return true;
+        } catch (NoSuchAlgorithmException e) {
+            return false;
+        }
+    }
+
+    /** Fails with the Java version when this JVM has no ML-DSA. what names the key, for the message. */
+    static void requireMlDsa(String what) throws FailException {
+        if (!mlDsaAvailable()) {
+            throw new FailException(what + " needs a Java with ML-DSA (FIPS 204): Java 24 or later, or Java 21 from"
+                    + " update 21.0.13. This is Java " + System.getProperty("java.version")
+                    + " (" + System.getProperty("java.home") + ").");
+        }
+    }
+
     /** True when generate accepts this many days of validity: 1 to {@link #MAX_DAYS}. */
     static boolean isAllowedDays(int days) {
         return days >= 1 && days <= MAX_DAYS;
@@ -165,7 +285,10 @@ final class KeyFiles {
      * the certificate's common name. Unless force is true, nothing is touched when any of the three files
      * already exists, because replacing a pair breaks everything signed with the old one.
      */
-    Report generate(int bits, int days, String subject, boolean force) throws FailException {
+    Report generate(Kind kind, int days, String subject, boolean force) throws FailException {
+        if (kind.mlDsa) {
+            requireMlDsa("An ML-DSA pair");
+        }
         if (!force) {
             for (Path file : new Path[] {privateFile(), publicFile(), certFile()}) {
                 if (Files.exists(file)) {
@@ -175,7 +298,7 @@ final class KeyFiles {
             }
         }
         // Made before anything is written, so a keytool failure leaves the folder as it was.
-        Keytool.Result made = Keytool.generate(bits, days, subject, err);
+        Keytool.Result made = Keytool.generate(kind, days, subject, err);
         try {
             Files.createDirectories(folder);
             // getEncoded() gives PKCS#8 for the private key and X.509 for the public key.
@@ -185,31 +308,41 @@ final class KeyFiles {
         } catch (IOException | GeneralSecurityException e) {
             throw new FailException("Could not write the key pair in " + folder + ": " + e, e);
         }
-        return check();
+        return check(kind.typeName());
     }
 
     /**
-     * Reads the files back the way an app that signs or verifies would. The public key file must be there. The
-     * private key file is optional, because an app that only verifies signatures holds the public key alone. When
-     * both are there, signs a test string with the private key and checks it with the public key. The certificate
-     * file is optional too, because pairs made by other tools have none. When it is there it must be for the
-     * public key, and it must not have expired.
+     * Reads the files back the way an app that signs or verifies would. The public key file must be there, RSA
+     * or ML-DSA; when type is rsa or ml-dsa it must be that one. The private key file is optional, because an
+     * app that only verifies signatures holds the public key alone. When both are there, signs a test string with
+     * the private key and checks it with the public key. The certificate file is optional too, because pairs made
+     * by other tools have none. When it is there it must be for the public key, and it must not have expired.
      */
-    Report check() throws FailException {
+    Report check(String type) throws FailException {
         Path publicFile = publicFile();
         Path privateFile = privateFile();
         if (!Files.exists(publicFile)) {
             throw new FailException("Missing " + publicFile + ". The public key file must be there.");
         }
-        PublicKey publicKey = readPublic(publicFile);
-        if (!(publicKey instanceof RSAPublicKey)) {
-            throw new FailException(publicFile + " is not an RSA public key.");
+        byte[] publicDer = readPem(publicFile);
+        Kind found = kindOf(publicDer);
+        if (found == null) {
+            throw new FailException(publicFile + " is neither an RSA nor an ML-DSA public key.");
         }
-        int bits = ((RSAPublicKey) publicKey).getModulus().bitLength();
+        if (type != null && !type.equals(found.typeName())) {
+            throw new FailException(publicFile + " is " + (found.mlDsa ? "an ML-DSA" : "an RSA")
+                    + " public key, not " + ("ml-dsa".equals(type) ? "ML-DSA" : "RSA") + ".");
+        }
+        if (found.mlDsa) {
+            requireMlDsa("Checking the ML-DSA-" + found.size + " key in " + publicFile);
+        }
+        String algorithm = found.mlDsa ? "ML-DSA" : "RSA";
+        PublicKey publicKey = readPublic(publicFile, publicDer, algorithm);
+        Kind kind = found.mlDsa ? found : Kind.rsa(((RSAPublicKey) publicKey).getModulus().bitLength());
         boolean pairChecked = false;
         if (Files.exists(privateFile)) {
-            PrivateKey privateKey = readPrivate(privateFile);
-            verifyPair(privateKey, publicKey);
+            PrivateKey privateKey = readPrivate(privateFile, algorithm);
+            verifyPair(privateKey, publicKey, found.mlDsa ? "ML-DSA" : "SHA256withRSA");
             pairChecked = true;
         }
         Instant notAfter = null;
@@ -230,13 +363,69 @@ final class KeyFiles {
             long millisLeft = Duration.between(now, notAfter).toMillis();
             daysLeft = (millisLeft + MILLIS_PER_DAY - 1) / MILLIS_PER_DAY;
         }
-        return new Report(bits, fingerprint(publicKey), pairChecked, notAfter, daysLeft);
+        return new Report(kind, fingerprint(publicKey), pairChecked, notAfter, daysLeft);
+    }
+
+    /**
+     * The kind of key in an X.509 SubjectPublicKeyInfo, from the OID of its algorithm: RSA (size not yet known, 0)
+     * or ML-DSA at its level. Null for anything else, or bytes that are not a SubjectPublicKeyInfo. Reading the
+     * OID needs no ML-DSA support, so an older JVM can still say which key a file holds.
+     */
+    static Kind kindOf(byte[] spki) {
+        // SEQUENCE { SEQUENCE { OID, ... }, BIT STRING }: step into both sequences to the OID.
+        int pos = contentStart(spki, 0, 0x30);
+        pos = pos < 0 ? -1 : contentStart(spki, pos, 0x30);
+        if (pos < 0) {
+            return null;
+        }
+        if (startsWith(spki, pos, RSA_OID)) {
+            return Kind.rsa(0);
+        }
+        if (startsWith(spki, pos, ML_DSA_OID_PREFIX) && pos + ML_DSA_OID_PREFIX.length < spki.length) {
+            switch (spki[pos + ML_DSA_OID_PREFIX.length]) {
+                case 0x11:
+                    return Kind.mlDsa(44);
+                case 0x12:
+                    return Kind.mlDsa(65);
+                case 0x13:
+                    return Kind.mlDsa(87);
+                default:
+                    return null;
+            }
+        }
+        return null;
+    }
+
+    /** Where the content of the DER element with the given tag at pos starts, or -1 when it is not there. */
+    private static int contentStart(byte[] der, int pos, int tag) {
+        if (pos + 2 > der.length || (der[pos] & 0xFF) != tag) {
+            return -1;
+        }
+        int first = der[pos + 1] & 0xFF;
+        if (first < 0x80) {
+            return pos + 2;
+        }
+        int lengthBytes = first & 0x7F;
+        int start = pos + 2 + lengthBytes;
+        return lengthBytes == 0 || lengthBytes > 4 || start > der.length ? -1 : start;
+    }
+
+    private static boolean startsWith(byte[] bytes, int pos, byte[] prefix) {
+        if (pos + prefix.length > bytes.length) {
+            return false;
+        }
+        for (int i = 0; i < prefix.length; i++) {
+            if (bytes[pos + i] != prefix[i]) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
      * SHA-256 of the public key's DER bytes (the X.509 SubjectPublicKeyInfo inside the PEM), as 64 lowercase hex
      * characters. Compare two copies of a public key by comparing this. It matches
-     * {@code openssl rsa -pubin -in <file> -outform DER | openssl dgst -sha256}.
+     * {@code openssl pkey -pubin -in <file> -outform DER | openssl dgst -sha256}, for RSA and ML-DSA alike.
      */
     static String fingerprint(PublicKey publicKey) {
         try {
@@ -247,10 +436,10 @@ final class KeyFiles {
         }
     }
 
-    /** Loads an X.509 SubjectPublicKeyInfo public key, the way an app that verifies would. */
-    private PublicKey readPublic(Path file) throws FailException {
+    /** Loads an X.509 SubjectPublicKeyInfo public key (RSA or ML-DSA), the way an app that verifies would. */
+    private PublicKey readPublic(Path file, byte[] der, String algorithm) throws FailException {
         try {
-            return KeyFactory.getInstance("RSA").generatePublic(new X509EncodedKeySpec(readPem(file)));
+            return KeyFactory.getInstance(algorithm).generatePublic(new X509EncodedKeySpec(der));
         } catch (GeneralSecurityException e) {
             throw new FailException("Cannot read " + file + " as an X.509 public key (it must start with"
                     + " -----BEGIN PUBLIC KEY-----): " + e, e);
@@ -261,16 +450,16 @@ final class KeyFiles {
      * Loads a PKCS#8 private key, the way an app that signs would. An older PKCS#1 key does not load; the error
      * then says so and gives the OpenSSL command that converts it.
      */
-    private PrivateKey readPrivate(Path file) throws FailException {
+    private PrivateKey readPrivate(Path file, String algorithm) throws FailException {
         try {
-            return KeyFactory.getInstance("RSA").generatePrivate(new PKCS8EncodedKeySpec(readPem(file)));
+            return KeyFactory.getInstance(algorithm).generatePrivate(new PKCS8EncodedKeySpec(readPem(file)));
         } catch (GeneralSecurityException e) {
             String hint = firstLine(file).contains("RSA PRIVATE KEY")
                     ? " It looks like a PKCS#1 key. Convert it: openssl pkcs8 -topk8 -inform PEM -outform PEM -nocrypt"
                             + " -in <old file> -out <new file>"
                     : "";
-            throw new FailException("Cannot read " + file + " as a PKCS#8 private key (it must start with"
-                    + " -----BEGIN PRIVATE KEY----- and have no password)." + hint, e);
+            throw new FailException("Cannot read " + file + " as a PKCS#8 " + algorithm + " private key (it must start"
+                    + " with -----BEGIN PRIVATE KEY----- and have no password)." + hint, e);
         }
     }
 
@@ -308,17 +497,17 @@ final class KeyFiles {
     }
 
     /**
-     * Signs the test message with the private key and verifies it with the public key, using SHA256withRSA as an
-     * app would. Fails when the two keys are not a pair.
+     * Signs the test message with the private key and verifies it with the public key, using the signature
+     * algorithm an app would (SHA256withRSA or ML-DSA). Fails when the two keys are not a pair.
      */
-    private static void verifyPair(PrivateKey privateKey, PublicKey publicKey) throws FailException {
+    private static void verifyPair(PrivateKey privateKey, PublicKey publicKey, String algorithm) throws FailException {
         try {
-            Signature signer = Signature.getInstance("SHA256withRSA");
+            Signature signer = Signature.getInstance(algorithm);
             signer.initSign(privateKey);
             signer.update(TEST_MESSAGE);
             byte[] signature = signer.sign();
 
-            Signature checker = Signature.getInstance("SHA256withRSA");
+            Signature checker = Signature.getInstance(algorithm);
             checker.initVerify(publicKey);
             checker.update(TEST_MESSAGE);
             if (!checker.verify(signature)) {

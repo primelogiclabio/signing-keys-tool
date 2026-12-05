@@ -53,11 +53,12 @@ final class Keytool {
     private Keytool() { }
 
     /**
-     * Makes an RSA pair of the given size and a SHA256withRSA certificate for it, valid for the given number of
-     * days from now, with CN=commonName as its subject. Warnings, such as a temporary folder that could not be
+     * Makes a pair of the given kind and a self-signed certificate for it, valid for the given number of days from
+     * now, with CN=commonName as its subject: an RSA pair with a SHA256withRSA certificate, or an ML-DSA pair whose
+     * certificate is signed with ML-DSA at the same level. Warnings, such as a temporary folder that could not be
      * deleted, go to err.
      */
-    static Result generate(int bits, int days, String commonName, PrintStream err) throws FailException {
+    static Result generate(KeyFiles.Kind kind, int days, String commonName, PrintStream err) throws FailException {
         Path keytool = locate();
         Path folder = null;
         try {
@@ -68,9 +69,15 @@ final class Keytool {
             List<String> command = new ArrayList<String>(Arrays.asList(
                     keytool.toString(), "-genkeypair",
                     "-alias", ALIAS,
-                    "-keyalg", "RSA",
-                    "-keysize", String.valueOf(bits),
-                    "-sigalg", "SHA256withRSA",
+                    "-keyalg", kind.keytoolAlgorithm()));
+            if (kind.mlDsa) {
+                // The level is in the algorithm name. The signature algorithm is given anyway: keytool in Java 21
+                // (ML-DSA from 21.0.13) has ML-DSA keys but can't derive the certificate's signature algorithm.
+                command.addAll(Arrays.asList("-sigalg", kind.keytoolAlgorithm()));
+            } else {
+                command.addAll(Arrays.asList("-keysize", String.valueOf(kind.size), "-sigalg", "SHA256withRSA"));
+            }
+            command.addAll(Arrays.asList(
                     "-validity", String.valueOf(days),
                     "-dname", "CN=" + commonName,
                     "-storetype", "PKCS12",

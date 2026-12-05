@@ -5,17 +5,23 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.Locale;
 
 /**
- * The command line of signing-keys-tool, which creates and checks RSA key pairs for digital signatures
- * (SHA256withRSA, the RS256 of JWTs), one pair per environment or client, and OpenPGP keys for signing
- * releases (Maven Central). It uses only the JDK, so there is nothing else to install.
+ * The command line of signing-keys-tool, which creates and checks key pairs for digital signatures, one pair per
+ * environment or client: RSA (SHA256withRSA, the RS256 of JWTs) or, with --type ml-dsa, post-quantum ML-DSA
+ * (FIPS 204, which needs Java 24, or Java 21 from 21.0.13). It also makes OpenPGP keys for signing releases (Maven
+ * Central). It uses only the JDK, so there is nothing else to install.
  *
  * The commands: generate writes a new pair ({@link KeyFiles#generate}) or, with --type openpgp, a new OpenPGP
  * key ({@link OpenPgpFiles#generate}), check reads one back ({@link KeyFiles#check}, {@link OpenPgpFiles#check}),
  * and help prints {@link #USAGE}.
+ *
+ * RSA pairs follow NIST IR 8547, which deprecates RSA signatures after 2030 and disallows them after 2035:
+ * generate warns about an RSA pair still valid in 2031 and refuses one still valid in 2036, and check warns about
+ * every RSA pair from 2031 on.
  *
  * Exit codes: 0 done, 1 the work failed (a file exists, a key does not load, the pair does not match, the
  * key has expired), 2 the command line is wrong.
@@ -32,14 +38,17 @@ public final class SigningKeysTool {
 
     /** The help text. help prints it, and so does every command-line error, after the message. */
     static final String USAGE =
-            "signing-keys-tool: creates and checks RSA key pairs for digital signatures (SHA256withRSA, the RS256 of JWTs).\n"
+            "signing-keys-tool: creates and checks key pairs for digital signatures: RSA (SHA256withRSA, the RS256 of\n"
+            + "JWTs) or post-quantum ML-DSA (FIPS 204), and OpenPGP keys for signing releases.\n"
             + "\n"
             + "Usage:\n"
             + "  signing-keys-tool generate --env <environment> [--client <client>] [--out <folder>]\n"
             + "                             [--name <file prefix>] [--bits 2048|3072|4096] [--days <days>] [--force]\n"
-            + "  signing-keys-tool check <folder> [--name <file prefix>]\n"
+            + "  signing-keys-tool generate --type ml-dsa --env <environment> [--level 44|65|87] [--client <client>]\n"
+            + "                             [--out <folder>] [--name <file prefix>] [--days <days>] [--force]\n"
+            + "  signing-keys-tool check <folder> [--type rsa|ml-dsa] [--name <file prefix>]\n"
             + "  signing-keys-tool check --env <environment> [--client <client>] [--out <folder>]\n"
-            + "                          [--name <file prefix>]\n"
+            + "                          [--type rsa|ml-dsa] [--name <file prefix>]\n"
             + "  signing-keys-tool generate --type openpgp --env <environment> --uid \"Name <email>\" [--client <client>]\n"
             + "                             [--out <folder>] [--name <file prefix>] [--bits 3072|4096] [--days <days>]\n"
             + "                             [--force]\n"
@@ -56,14 +65,22 @@ public final class SigningKeysTool {
             + "  --client  the client the pair is for, when each client has its own pair\n"
             + "  --out     where to write, default: signing-keys in the Java temp folder (java.io.tmpdir)\n"
             + "  --name    the start of the file names, default: signing\n"
-            + "  --bits    the key size, default: 2048\n"
+            + "  --bits    the RSA key size, default: 3072\n"
             + "  --days    how long the pair is valid, 1 to 3650, default: 1825 (5 years)\n"
+            + "\n"
+            + "NIST deprecates RSA signatures after 2030 and disallows them after 2035 (NIST IR 8547). generate warns\n"
+            + "about an RSA pair that is still valid in 2031, and refuses one that would be valid in 2036 (without --days\n"
+            + "it shortens the pair to fit). check warns about every RSA pair from 2031 on.\n"
+            + "\n"
+            + "--type ml-dsa makes a post-quantum ML-DSA pair (FIPS 204) in the same three files instead. It needs Java\n"
+            + "24 or later, or Java 21 from update 21.0.13, both here and in the apps that sign and verify with it.\n"
+            + "  --level   44, 65 or 87, default: 65 (CNSA 2.0 asks for 87)\n"
             + "\n"
             + "check reads <name>-public.pem and, if they are there, <name>-private.pem and <name>-cert.pem, the way a\n"
             + "verifying app would. With both keys it signs a test string and checks it, and prints 'pair OK'. With the\n"
             + "public key alone, as on an app that only verifies signatures, it prints the fingerprint so you can compare\n"
             + "it with the signer's. With the certificate it prints the expiry, warns when 30 days or fewer are left and\n"
-            + "fails when the key has expired.\n"
+            + "fails when the key has expired. It tells RSA from ML-DSA by the public key; --type makes it insist on one.\n"
             + "\n"
             + "The private key is PKCS#8 (-----BEGIN PRIVATE KEY-----) with no password. The public key is X.509\n"
             + "(-----BEGIN PUBLIC KEY-----).\n"
@@ -165,29 +182,38 @@ public final class SigningKeysTool {
         String name = o.name == null ? KeyFiles.DEFAULT_NAME : o.name;
         KeyFiles.requireSafeName("--name", name);
         Path folder = keyFolder(o);
-        int bits = KeyFiles.DEFAULT_BITS;
-        if (o.bits != null) {
-            try {
-                bits = Integer.parseInt(o.bits);
-            } catch (NumberFormatException e) {
-                throw new UsageException("--bits '" + o.bits + "' is not a number. Use 2048, 3072 or 4096.");
+        KeyFiles.Kind kind = "ml-dsa".equals(o.type) ? KeyFiles.Kind.mlDsa(level(o)) : KeyFiles.Kind.rsa(bits(o));
+
+        Instant now = clock.instant();
+        int days = days(o);
+        String shortened = null;
+        if (!kind.mlDsa) {
+            int max = KeyFiles.maxRsaDays(now);
+            if (max < 1) {
+                throw new UsageException("NIST disallows RSA signatures after 2035, so no new RSA pair can be made."
+                        + " Use --type ml-dsa.");
             }
-            if (!KeyFiles.isAllowedBits(bits)) {
-                throw new UsageException("--bits " + bits + " is not allowed. Use 2048, 3072 or 4096.");
+            if (days > max) {
+                if (o.days != null) {
+                    throw new UsageException("--days " + days + " would make an RSA pair that is still valid after"
+                            + " 2035, when NIST disallows RSA signatures. Use --days " + max + " or fewer, or --type"
+                            + " ml-dsa.");
+                }
+                shortened = "It is valid for " + max + " days, not the usual " + days + ", so that it ends before"
+                        + " 2036.";
+                days = max;
             }
         }
 
-        int days = days(o);
-
         KeyFiles files = new KeyFiles(folder, name, err, clock);
         String subject = name + " " + o.env + (o.client == null ? "" : " " + o.client);
-        KeyFiles.Report report = files.generate(bits, days, subject, o.force);
+        KeyFiles.Report report = files.generate(kind, days, subject, o.force);
 
         out.println("Created the " + name + " key pair for " + o.env + (o.client == null ? "" : " / " + o.client));
         out.println("  private key  " + files.privateFile());
         out.println("  public key   " + files.publicFile());
         out.println("  certificate  " + files.certFile());
-        out.println("  key          RSA " + report.bits + " bits (SHA256withRSA / RS256)");
+        out.println("  key          " + report.kind.describe());
         out.println("  fingerprint  SHA-256 of the public key: " + report.fingerprint);
         out.println("  expires      " + expiry(report, name));
         out.println("  check        pair OK");
@@ -195,6 +221,57 @@ public final class SigningKeysTool {
         out.println("The private key goes only to the app that signs. Every app that verifies signatures gets the");
         out.println("public key only. Keep the private key out of source control. Keep the certificate beside the");
         out.println("public key, so 'check' can warn there before the key expires.");
+        if (kind.mlDsa) {
+            out.println("Apps that sign or verify with an ML-DSA pair need Java 24 or later, or Java 21 from update"
+                    + " 21.0.13 (Signature \"ML-DSA\").");
+        } else if (report.notAfter != null && !report.notAfter.isBefore(KeyFiles.RSA_DEPRECATED_FROM)) {
+            int byEnd2030 = KeyFiles.daysToRsaDeprecation(now);
+            err.println("warning: this RSA pair is valid until " + KeyFiles.date(report.notAfter) + ", after 2030. NIST"
+                    + " deprecates RSA signatures after 2030 and disallows them after 2035 (NIST IR 8547)."
+                    + (shortened == null ? "" : " " + shortened)
+                    + (byEnd2030 < 1 ? "" : " Use --days " + byEnd2030 + " to end it in 2030,")
+                    + (byEnd2030 < 1 ? " Plan" : " or plan") + " a move to a post-quantum pair (--type ml-dsa).");
+        }
+    }
+
+    /** --bits, checked: one of {@link KeyFiles#ALLOWED_BITS}, default {@link KeyFiles#DEFAULT_BITS}. RSA only. */
+    private static int bits(Options o) throws UsageException {
+        if (o.level != null) {
+            throw new UsageException("--level is for --type ml-dsa only. RSA takes --bits.");
+        }
+        if (o.bits == null) {
+            return KeyFiles.DEFAULT_BITS;
+        }
+        int bits;
+        try {
+            bits = Integer.parseInt(o.bits);
+        } catch (NumberFormatException e) {
+            throw new UsageException("--bits '" + o.bits + "' is not a number. Use 2048, 3072 or 4096.");
+        }
+        if (!KeyFiles.isAllowedBits(bits)) {
+            throw new UsageException("--bits " + bits + " is not allowed. Use 2048, 3072 or 4096.");
+        }
+        return bits;
+    }
+
+    /** --level, checked: 44, 65 or 87, default {@link KeyFiles#DEFAULT_ML_DSA_LEVEL}. ML-DSA only. */
+    private static int level(Options o) throws UsageException {
+        if (o.bits != null) {
+            throw new UsageException("--bits is for RSA. An ML-DSA pair takes --level 44, 65 or 87.");
+        }
+        if (o.level == null) {
+            return KeyFiles.DEFAULT_ML_DSA_LEVEL;
+        }
+        int level;
+        try {
+            level = Integer.parseInt(o.level);
+        } catch (NumberFormatException e) {
+            throw new UsageException("--level '" + o.level + "' is not a number. Use 44, 65 or 87.");
+        }
+        if (!KeyFiles.isAllowedLevel(level)) {
+            throw new UsageException("--level " + level + " is not allowed. Use 44, 65 or 87.");
+        }
+        return level;
     }
 
     /**
@@ -210,10 +287,10 @@ public final class SigningKeysTool {
         Path folder = checkFolder(o);
 
         KeyFiles files = new KeyFiles(folder, name, err, clock);
-        KeyFiles.Report report = files.check();
+        KeyFiles.Report report = files.check(o.type);
 
         out.println("Checked " + folder);
-        out.println("  public key   RSA " + report.bits + " bits (SHA256withRSA / RS256)");
+        out.println("  public key   " + report.kind.describe());
         out.println("  fingerprint  SHA-256 of the public key: " + report.fingerprint);
         out.println("  expires      " + expiry(report, name));
         out.println("  check        " + (report.pairChecked
@@ -222,6 +299,10 @@ public final class SigningKeysTool {
         if (report.expiresSoon()) {
             err.println("warning: the key expires on " + KeyFiles.date(report.notAfter) + ", in " + report.daysLeft
                     + (report.daysLeft == 1 ? " day" : " days") + ". Plan a new pair.");
+        }
+        if (!report.kind.mlDsa && !clock.instant().isBefore(KeyFiles.RSA_DEPRECATED_FROM)) {
+            err.println("warning: NIST deprecates RSA signatures after 2030 and disallows them after 2035 (NIST IR"
+                    + " 8547). Plan a move to a post-quantum pair (--type ml-dsa).");
         }
     }
 
@@ -244,8 +325,8 @@ public final class SigningKeysTool {
 
     /** check refuses the options that only make sense when a key is made. */
     private static void requireNoGenerateOptions(Options o) throws UsageException {
-        if (o.bits != null || o.days != null || o.force || o.uid != null) {
-            throw new UsageException("--bits, --days, --uid and --force are for generate only.");
+        if (o.bits != null || o.level != null || o.days != null || o.force || o.uid != null) {
+            throw new UsageException("--bits, --level, --days, --uid and --force are for generate only.");
         }
     }
 
@@ -261,8 +342,8 @@ public final class SigningKeysTool {
     }
 
     /**
-     * True for --type openpgp, and for check on a single .asc file with no --type. False for --type rsa or no
-     * --type: the PEM pair this tool has always made.
+     * True for --type openpgp, and for check on a single .asc file with no --type. False for --type rsa, --type
+     * ml-dsa or no --type: a PEM pair.
      */
     private static boolean isOpenPgp(Options o) throws UsageException {
         if (o.type == null) {
@@ -270,11 +351,13 @@ public final class SigningKeysTool {
         }
         switch (o.type) {
             case "rsa":
+            case "ml-dsa":
                 return false;
             case "openpgp":
                 return true;
             default:
-                throw new UsageException("--type '" + o.type + "' is not known. Use rsa (the default) or openpgp.");
+                throw new UsageException("--type '" + o.type + "' is not known. Use rsa (the default), ml-dsa or"
+                        + " openpgp.");
         }
     }
 
@@ -290,6 +373,9 @@ public final class SigningKeysTool {
         }
         if (o.uid == null) {
             throw new UsageException("--uid is required with --type openpgp. Give it as \"Name <email>\".");
+        }
+        if (o.level != null) {
+            throw new UsageException("--level is for --type ml-dsa only.");
         }
         OpenPgpFiles.requireUserId(o.uid);
         String name = o.name == null ? KeyFiles.DEFAULT_NAME : o.name;
@@ -421,8 +507,10 @@ public final class SigningKeysTool {
         String name;
         String bits;
         String days;
+        /** The ML-DSA level: 44, 65 or 87. */
+        String level;
         boolean force;
-        /** rsa (the default) or openpgp. */
+        /** rsa (the default), ml-dsa or openpgp. */
         String type;
         /** The OpenPGP user ID, "Name <email>". */
         String uid;
@@ -453,6 +541,9 @@ public final class SigningKeysTool {
                     break;
                 case "--days":
                     o.days = value(args, ++i, arg);
+                    break;
+                case "--level":
+                    o.level = value(args, ++i, arg);
                     break;
                 case "--force":
                     o.force = true;
