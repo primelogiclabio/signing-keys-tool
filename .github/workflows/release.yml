@@ -6,7 +6,7 @@ name: Release
 #
 #   X.Y.Z-jdk8  Java 8 to 20. Built and tested on JDK 8 (the jdk8 profile).
 #   X.Y.Z       Java 21 and later. Built on JDK 25 with --release 21, so the ML-DSA tests run against it
-#               (ML-DSA is in the JDK from Java 24).
+#               (ML-DSA is in the JDK from Java 24, and in Java 21 from update 21.0.13).
 #
 # The two jobs run one after the other, Java 8 flavor first, so they never write the artifact's
 # maven-metadata.xml at the same time, and its <release> ends at X.Y.Z.

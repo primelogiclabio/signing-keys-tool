@@ -4,7 +4,9 @@ name: Build
 #   Java 8   the X.Y.Z-jdk8 jar (Java 8 bytecode), built and tested on JDK 8
 #   Java 25  the X.Y.Z jar (Java 21 bytecode), built and tested on JDK 25, where the
 #            ML-DSA tests must run (ML-DSA is in the JDK from Java 24)
-#   Java 21  the X.Y.Z jar again, on Linux only, to test it on the oldest Java it is for
+#   Java 21  the X.Y.Z jar again, on Linux only, to test it on the oldest Java it is for.
+#            The ML-DSA tests must run here too: Java 21 has ML-DSA from update 21.0.13,
+#            and setup-java installs the latest Java 21 update.
 # The jars (the versioned one from target/ and the signing-keys-tool.jar the launchers
 # use) and the launchers (signing-keys-tool.cmd and signing-keys-tool.sh) are kept as a
 # download on the run, one per flavor, so the tool can be tried without building it.
@@ -68,13 +70,13 @@ jobs:
 
       # The OpenPGP tests import the generated key into GnuPG and sign and verify with it. gpg is
       # on both runners (Git for Windows brings it on Windows); this makes those tests fail rather
-      # than skip if it ever goes missing. On JDK 25 the ML-DSA tests must run too. On JDK 8 the
+      # than skip if it ever goes missing. On JDK 21 and 25 the ML-DSA tests must run too. On JDK 8 the
       # jdk8 profile turns on by itself.
       - name: Build and test
         run: mvn -B -ntp package
         env:
           SIGNING_KEYS_REQUIRE_GPG: 'true'
-          SIGNING_KEYS_REQUIRE_MLDSA: ${{ matrix.java == '25' && 'true' || 'false' }}
+          SIGNING_KEYS_REQUIRE_MLDSA: ${{ matrix.java != '8' && 'true' || 'false' }}
 
       # A jar is the same on both systems, so one run per flavor keeps it.
       - name: Keep the jars and the launchers

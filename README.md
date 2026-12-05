@@ -46,9 +46,9 @@ its owner, a read-back check, a fingerprint to compare copies, and expiry warnin
   | `signing-keys-tool-X.Y.Z.jar` | Java 21 and later |
   | `signing-keys-tool-X.Y.Z-jdk8.jar` | Java 8 to 20 (and later) |
 
-  They do the same thing; only the Java they are compiled for differs. **ML-DSA pairs need Java 24 or later** with
-  either jar, because that is when ML-DSA came into the JDK. On an older Java, RSA and OpenPGP keys work and
-  `--type ml-dsa` says which Java it needs.
+  They do the same thing; only the Java they are compiled for differs. **ML-DSA pairs need Java 24 or later, or
+  Java 21 from update 21.0.13** (October 2026), with either jar, because those are the Javas that have ML-DSA. On any
+  other Java, RSA and OpenPGP keys work and `--type ml-dsa` says which Java it needs.
 - **Maven**, only to build it yourself.
 - **Windows or Linux.** The jars are the same on both.
 
@@ -90,7 +90,7 @@ Which jar you get depends on the JDK that runs Maven:
 
 | JDK | Jar | Note |
 |---|---|---|
-| 21 or later | `X.Y.Z` (Java 21) | On JDK 24 or later the ML-DSA tests run too. |
+| 21 or later | `X.Y.Z` (Java 21) | On a JDK with ML-DSA (24 or later, or 21.0.13 or later) the ML-DSA tests run too. |
 | 21 or later, with `-Pjdk8` | `X.Y.Z-jdk8` (Java 8) | |
 | 8 | `X.Y.Z-jdk8` (Java 8) | The `jdk8` profile turns on by itself. The ML-DSA tests are skipped. |
 
@@ -208,9 +208,10 @@ Never commit a private key. `keys/`, `*.pem` and `*.asc` are in this repository'
 ### Post-quantum pairs: ML-DSA
 
 A quantum computer large enough to run Shor's algorithm would let anyone who has an RSA public key forge signatures
-with it. ML-DSA (FIPS 204, the module-lattice signature standard) is NIST's replacement, and the JDK has it from
-Java 24. `--type ml-dsa` makes an ML-DSA pair the same way as an RSA one: the same three files, the same checks, no
-extra library.
+with it. ML-DSA (FIPS 204, the module-lattice signature standard) is NIST's replacement. The JDK has it from Java 24,
+and Java 21 has it from update 21.0.13
+([release notes](https://www.oracle.com/java/technologies/javase/21-0-13-relnotes.html)). `--type ml-dsa` makes an
+ML-DSA pair the same way as an RSA one: the same three files, the same checks, no extra library.
 
 ```
 signing-keys-tool generate --type ml-dsa --env prod --out keys
@@ -227,7 +228,8 @@ signing-keys-tool check keys/prod
 The files are standard: the private key is PKCS#8 and the public key X.509 SubjectPublicKeyInfo, with the ML-DSA OIDs
 (2.16.840.1.101.3.4.3.17, .18 and .19). The certificate is signed with ML-DSA at the same level.
 
-**What the apps need.** An app signs and verifies with the JDK's own classes, from Java 24 on:
+**What the apps need.** An app signs and verifies with the JDK's own classes, on Java 24 or later or Java 21.0.13
+or later:
 
 ```java
 KeyFactory factory = KeyFactory.getInstance("ML-DSA");
@@ -240,7 +242,7 @@ signer.update(payload);
 byte[] signature = signer.sign();
 ```
 
-On an older Java, an app needs a library that has ML-DSA, such as Bouncy Castle. In JWTs the `alg` is `ML-DSA-44`,
+On any other Java, an app needs a library that has ML-DSA, such as Bouncy Castle. In JWTs the `alg` is `ML-DSA-44`,
 `ML-DSA-65` or `ML-DSA-87`, from the IETF's *ML-DSA for JOSE and COSE*; JWT libraries are only beginning to support it,
 so check yours before you switch.
 

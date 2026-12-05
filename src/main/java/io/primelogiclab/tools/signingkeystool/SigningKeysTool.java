@@ -12,8 +12,8 @@ import java.util.Locale;
 /**
  * The command line of signing-keys-tool, which creates and checks key pairs for digital signatures, one pair per
  * environment or client: RSA (SHA256withRSA, the RS256 of JWTs) or, with --type ml-dsa, post-quantum ML-DSA
- * (FIPS 204, which needs Java 24 or later). It also makes OpenPGP keys for signing releases (Maven Central). It
- * uses only the JDK, so there is nothing else to install.
+ * (FIPS 204, which needs Java 24, or Java 21 from 21.0.13). It also makes OpenPGP keys for signing releases (Maven
+ * Central). It uses only the JDK, so there is nothing else to install.
  *
  * The commands: generate writes a new pair ({@link KeyFiles#generate}) or, with --type openpgp, a new OpenPGP
  * key ({@link OpenPgpFiles#generate}), check reads one back ({@link KeyFiles#check}, {@link OpenPgpFiles#check}),
@@ -73,7 +73,7 @@ public final class SigningKeysTool {
             + "it shortens the pair to fit). check warns about every RSA pair from 2031 on.\n"
             + "\n"
             + "--type ml-dsa makes a post-quantum ML-DSA pair (FIPS 204) in the same three files instead. It needs Java\n"
-            + "24 or later, both here and in the apps that sign and verify with it.\n"
+            + "24 or later, or Java 21 from update 21.0.13, both here and in the apps that sign and verify with it.\n"
             + "  --level   44, 65 or 87, default: 65 (CNSA 2.0 asks for 87)\n"
             + "\n"
             + "check reads <name>-public.pem and, if they are there, <name>-private.pem and <name>-cert.pem, the way a\n"
@@ -222,7 +222,8 @@ public final class SigningKeysTool {
         out.println("public key only. Keep the private key out of source control. Keep the certificate beside the");
         out.println("public key, so 'check' can warn there before the key expires.");
         if (kind.mlDsa) {
-            out.println("Apps that sign or verify with an ML-DSA pair need Java 24 or later (Signature \"ML-DSA\").");
+            out.println("Apps that sign or verify with an ML-DSA pair need Java 24 or later, or Java 21 from update"
+                    + " 21.0.13 (Signature \"ML-DSA\").");
         } else if (report.notAfter != null && !report.notAfter.isBefore(KeyFiles.RSA_DEPRECATED_FROM)) {
             int byEnd2030 = KeyFiles.daysToRsaDeprecation(now);
             err.println("warning: this RSA pair is valid until " + KeyFiles.date(report.notAfter) + ", after 2030. NIST"

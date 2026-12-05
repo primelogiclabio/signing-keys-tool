@@ -70,8 +70,11 @@ final class Keytool {
                     keytool.toString(), "-genkeypair",
                     "-alias", ALIAS,
                     "-keyalg", kind.keytoolAlgorithm()));
-            if (!kind.mlDsa) {
-                // An ML-DSA key's size and signature algorithm follow from its level, so they are only given for RSA.
+            if (kind.mlDsa) {
+                // The level is in the algorithm name. The signature algorithm is given anyway: keytool in Java 21
+                // (ML-DSA from 21.0.13) has ML-DSA keys but can't derive the certificate's signature algorithm.
+                command.addAll(Arrays.asList("-sigalg", kind.keytoolAlgorithm()));
+            } else {
                 command.addAll(Arrays.asList("-keysize", String.valueOf(kind.size), "-sigalg", "SHA256withRSA"));
             }
             command.addAll(Arrays.asList(

@@ -6,8 +6,8 @@ Post-quantum signing and the NIST deadlines for RSA ([NIST IR 8547](https://csrc
 RSA signatures deprecated after 2030, disallowed after 2035).
 
 - `generate --type ml-dsa` makes an ML-DSA pair (FIPS 204), with `--level 44`, `65` (the default) or `87`. The
-  certificate is signed with ML-DSA at the same level. ML-DSA needs Java 24 or later; on an older Java it fails with a
-  clear message and writes nothing.
+  certificate is signed with ML-DSA at the same level. ML-DSA needs Java 24 or later, or Java 21 from update
+  21.0.13; on any other Java it fails with a clear message and writes nothing.
 - `check` tells an RSA pair from an ML-DSA pair by itself; `--type rsa` or `--type ml-dsa` makes it insist on one.
 - The default RSA key size is now **3072 bits** (was 2048). `--bits 2048` still works.
 - `generate` warns when an RSA pair is still valid after 2030, and gives the `--days` that ends it in 2030.

@@ -13,7 +13,7 @@ per client: RSA, or post-quantum ML-DSA. It needs nothing but a JDK: no OpenSSL,
 |---|---|
 | Runtime dependencies | 0: only the JDK |
 | Key types | RSA (3072 bits by default) or ML-DSA (FIPS 204, levels 44, 65 and 87); OpenPGP keys for Maven Central |
-| Java | Two jars from one source: Java 21 and later, or Java 8 to 20. ML-DSA needs Java 24 or later with either. |
+| Java | Two jars from one source: Java 21 and later, or Java 8 to 20. ML-DSA needs Java 24 or later, or Java 21 from update 21.0.13, with either. |
 | Files per pair | 3: private key, public key, certificate |
 | Default lifetime | 5 years (1825 days, up to 3650). An RSA pair must end by 2035. |
 | Tests | 87, 0 failures on the last build |
@@ -83,7 +83,8 @@ certificate. It writes the PEM files itself and adds the checks around them.
 ## 2. Quick start
 
 You need a **JDK, version 8 or later**, that includes `keytool` (a standard JDK has it next to `java`). ML-DSA pairs
-need **Java 24 or later**, because that is when ML-DSA came into the JDK. You also need **Apache Maven** to build. The
+need **Java 24 or later**, or **Java 21 from update 21.0.13**, which got ML-DSA as a backport in October 2026
+([JDK 21.0.13 release notes](#java-and-tools)). You also need **Apache Maven** to build. The
 tool runs on Windows and Linux, and the same jar works on both.
 
 ```
@@ -115,7 +116,7 @@ java -jar signing-keys-tool.jar generate --env prod --client acme --out keys
 # a QA pair that is valid for one year
 java -jar signing-keys-tool.jar generate --env qa --days 365 --out keys
 
-# a post-quantum ML-DSA pair (Java 24 or later)
+# a post-quantum ML-DSA pair (Java 24 or later, or Java 21.0.13 or later)
 java -jar signing-keys-tool.jar generate --type ml-dsa --env prod --out keys
 
 # read a pair back and check it (use keys\prod\acme on Windows)
@@ -170,12 +171,12 @@ wrote through the standard `KeyStore` API ([KeyStore docs](#java-and-tools)).
 1. **Validate: check every input.** `--env`, `--client` and `--name` must match `[A-Za-z0-9][A-Za-z0-9._-]{0,63}`,
    because they become folder and file names. `--bits` must be 2048, 3072 or 4096, and `--level` 44, 65 or 87.
    `--days` must be 1 to 3650. An RSA pair must also end by 2035 ([below](#rsa-and-the-nist-deadlines)). An ML-DSA
-   pair needs Java 24 or later; on an older Java, `generate` stops here and writes nothing.
+   pair needs a Java with ML-DSA; on any other Java, `generate` stops here and writes nothing.
 2. **Validate: refuse to overwrite.** If any of the three files already exists, stop with exit code 1 and change
    nothing, unless `--force` was given.
 3. **Make: run keytool in a throwaway folder.** `keytool -genkeypair` with RSA and `SHA256withRSA`, or with
-   `ML-DSA-44`, `ML-DSA-65` or `ML-DSA-87` (the certificate is then signed with ML-DSA at the same level), the chosen
-   validity and the common name `CN=<name> <env> [<client>]`. It writes into a PKCS#12 keystore in a new temp folder. The
+   `ML-DSA-44`, `ML-DSA-65` or `ML-DSA-87` as both the key and the signature algorithm, so the certificate is signed
+   with ML-DSA at the same level (keytool in Java 21 can't work that out by itself), the chosen validity and the common name `CN=<name> <env> [<client>]`. It writes into a PKCS#12 keystore in a new temp folder. The
    keystore password is a random 160-bit value passed through the `SIGNING_KEYS_PASSWORD` environment variable
    (`-storepass:env`), so it never appears on a command line.
 4. **Make: load the result, then delete the keystore.** Read the private key and certificate through `KeyStore`,
@@ -206,7 +207,7 @@ It tells an RSA pair from an ML-DSA pair by the algorithm OID in the public key,
 | Public key that isn't an X.509 key | Says it must start with `-----BEGIN PUBLIC KEY-----`. | exit 1 |
 | Public key that is neither RSA nor ML-DSA | Says so. | exit 1 |
 | `--type` names the other kind | Says which kind the key is, for example "is an ML-DSA public key, not RSA". | exit 1 |
-| ML-DSA key, Java older than 24 | Says which Java it needs, and which Java is running. | exit 1 |
+| ML-DSA key, on a Java without ML-DSA | Says which Java it needs, and which Java is running. | exit 1 |
 | Private key present | Signs the test string `signing-keys check` with `SHA256withRSA` or `ML-DSA` and verifies it with the public key. | `pair OK`, or exit 1 "not a pair" |
 | Private key in the old PKCS#1 form | Fails, and prints the OpenSSL command that converts it. | exit 1 |
 | No private key | Says "public key only", so no pair was checked. | exit 0 |
@@ -437,7 +438,7 @@ Created the signing-pq key pair for prod / acme
 The private key goes only to the app that signs. Every app that verifies signatures gets the
 public key only. Keep the private key out of source control. Keep the certificate beside the
 public key, so 'check' can warn there before the key expires.
-Apps that sign or verify with an ML-DSA pair need Java 24 or later (Signature "ML-DSA").
+Apps that sign or verify with an ML-DSA pair need Java 24 or later, or Java 21 from update 21.0.13 (Signature "ML-DSA").
 ```
 
 Then, in this order: have every verifying app accept both public keys, switch the signing app to the ML-DSA private
@@ -454,15 +455,15 @@ error: --days 3650 would make an RSA pair that is still valid after 2035, when N
 Exit code 2, and nothing is written. Without `--days`, `generate` doesn't fail: it shortens the pair to end in 2035
 and says so. From 2036 on it refuses every new RSA pair. An ML-DSA pair can still have `--days 3650`.
 
-### I. ML-DSA on an older Java
+### I. ML-DSA on a Java without it
 
 ```
 > java -jar signing-keys-tool.jar generate --type ml-dsa --env dev --out keys
-error: An ML-DSA pair needs Java 24 or later, which has ML-DSA (FIPS 204). This is Java 21.0.12.1 (F:\java\java21).
+error: An ML-DSA pair needs a Java with ML-DSA (FIPS 204): Java 24 or later, or Java 21 from update 21.0.13. This is Java 21.0.12.1 (F:\java\java21).
 ```
 
 Exit code 1, and nothing is written. `check` on an ML-DSA pair fails the same way and names the key file. Run the
-tool with a JDK 24 or later; either jar works there.
+tool on Java 24 or later, or on Java 21.0.13 or later; either jar works there.
 
 ## 7. Safety measures built in
 
@@ -506,7 +507,7 @@ production.
 - **RSA (default):** every JWT library and every Java version can use it. It has a deadline, though: NIST
   deprecates RSA signatures after 2030 and disallows them after 2035 (below).
 - **ML-DSA:** the post-quantum choice, and the one to plan for. Every app that signs or verifies needs Java 24 or
-  later, or a library with ML-DSA such as Bouncy Castle. In JWTs the `alg` is `ML-DSA-44`, `ML-DSA-65` or
+  later, Java 21.0.13 or later, or a library with ML-DSA such as Bouncy Castle. In JWTs the `alg` is `ML-DSA-44`, `ML-DSA-65` or
   `ML-DSA-87`; JWT libraries are only starting to support it, so check yours first.
 - **Not both in one pair.** A pair is one kind. To move over without a gap, run the two side by side under different
   `--name`s (scenario G).
@@ -583,8 +584,8 @@ There are three test classes, 87 tests in all.
   the expiry rules, the RSA deadlines and cleanup of the temp keystore.
 - `MlDsaTest` (13 tests) covers `--type ml-dsa`: the three levels, the certificate's signature algorithm, an app
   loading the files with `KeyFactory` and `Signature`, mixed and mismatched pairs, and reading the key kind from the
-  public key. The tests that need ML-DSA skip on a Java older than 24, unless `SIGNING_KEYS_REQUIRE_MLDSA=true` (as in
-  CI on JDK 25). Two others run only on an older Java, to check the "needs Java 24" errors.
+  public key. The tests that need ML-DSA skip on a Java without it, unless `SIGNING_KEYS_REQUIRE_MLDSA=true` (as in
+  CI on JDK 21 and 25). Two others run only on a Java without ML-DSA, to check what the tool says there.
 - `OpenPgpTest` (28 tests) covers `--type openpgp`: it imports the generated keys into GnuPG and signs and verifies
   with them, and skips those steps when `gpg` is missing, unless `SIGNING_KEYS_REQUIRE_GPG=true` (as in CI).
 
@@ -593,8 +594,8 @@ There are three test classes, 87 tests in all.
 >
 > | JDK | Skipped | Why |
 > |---|---|---|
-> | 1.8.0_501 | 11 | 2 POSIX permission tests (Windows), 9 ML-DSA tests (no ML-DSA before Java 24) |
-> | 21.0.12.1 | 11 | The same 11 |
+> | 1.8.0_501 | 11 | 2 POSIX permission tests (Windows), 9 ML-DSA tests (no ML-DSA in Java 8) |
+> | 21.0.12.1 | 11 | The same 11: ML-DSA came to Java 21 in 21.0.13 |
 > | 25.0.4.1 | 4 | 2 POSIX permission tests, 2 tests that only run without ML-DSA |
 >
 > Both release flavors were also built with `-Prelease` into a local folder and signed with a throwaway key:
@@ -602,6 +603,8 @@ There are three test classes, 87 tests in all.
 > javadoc jar, each with an `.asc` signature that `gpg --verify` accepts. The class files are Java 8 (major 52) and
 > Java 21 (major 65). The Java 8 jar runs on Java 8 and makes ML-DSA pairs on Java 25; the Java 21 jar refuses to
 > start on Java 8, as it should.
+>
+> CI runs Temurin 21.0.13, which has ML-DSA, so there the ML-DSA tests run and must pass on Java 21 as well.
 
 ### Continuous integration
 
@@ -612,7 +615,7 @@ launchers or the workflow, and on demand:
 |---|---|---|
 | `windows-latest`, `ubuntu-latest` | Temurin 8 | The Java 8 jar (`X.Y.Z-jdk8`). The ML-DSA tests skip. |
 | `windows-latest`, `ubuntu-latest` | Temurin 25 | The Java 21 jar, with the ML-DSA tests required to run. |
-| `ubuntu-latest` | Temurin 21 | The Java 21 jar again, on the oldest Java it is for. |
+| `ubuntu-latest` | Temurin 21 | The Java 21 jar again, on the oldest Java it is for. The ML-DSA tests are required here too: setup-java installs the latest Java 21 update, which has ML-DSA. |
 
 - Java comes from `actions/setup-java` ([setup-java, Temurin](#to-build-and-run-it)), with the Maven cache on.
 - `mvn -B -ntp package` builds and tests, with `gpg` required on both systems.
@@ -643,9 +646,9 @@ steps are in the README, under [Releasing](../README.md#releasing).
 - **The expiry is advisory.** Apps usually load only the two key files, so an expired pair keeps working there. Only
   `check` looks at the date. The same goes for the NIST deadlines: an RSA pair keeps working after 2035 in any app
   that still accepts it.
-- **ML-DSA needs Java 24 everywhere.** Not just to run this tool: every app that signs or verifies with the pair
-  needs Java 24 or later, or a library with ML-DSA. The Java 8 jar can make ML-DSA pairs only when it runs on Java 24
-  or later.
+- **ML-DSA needs a recent Java everywhere.** Not just to run this tool: every app that signs or verifies with the
+  pair needs Java 24 or later, Java 21.0.13 or later, or a library with ML-DSA. Java 22 and 23 don't have it. The
+  Java 8 jar can make ML-DSA pairs only when it runs on one of those Javas.
 - **No SLH-DSA and no composite keys.** SLH-DSA (FIPS 205, hash-based signatures) and composite RSA+ML-DSA keys are
   not in the JDK, and the tool adds no libraries. ML-DSA rests on lattice problems; SLH-DSA would be the choice for
   anyone who wants a signature that rests on hash functions alone.
@@ -704,6 +707,9 @@ steps are in the README, under [Releasing](../README.md#releasing).
   key).
 - [JEP 497: Quantum-Resistant Module-Lattice-Based Digital Signature Algorithm](https://openjdk.org/jeps/497): ML-DSA
   in the JDK from Java 24, with the `KeyPairGenerator`, `KeyFactory` and `Signature` names the tool uses.
+- [JDK 21.0.13 release notes](https://www.oracle.com/java/technologies/javase/21-0-13-relnotes.html): JEP 497 backported to Java 21, so ML-DSA is
+  in Java 21 from update 21.0.13 (October 2026). Its keytool can't derive the signature algorithm for an ML-DSA key,
+  so the tool passes `-sigalg`.
 - [java.security.KeyStore API](https://docs.oracle.com/javase/8/docs/api/java/security/KeyStore.html): how the tool
   reads keytool's keystore without parsing text output.
 - Java Security Standard Algorithm Names:
@@ -720,7 +726,7 @@ steps are in the README, under [Releasing](../README.md#releasing).
 ### To build and run it
 
 - [Eclipse Temurin JDK (adoptium.net)](https://adoptium.net/): the JDK the CI uses (8, 21 and 25). Any JDK 8+ that
-  includes keytool works; ML-DSA needs 24 or later.
+  includes keytool works; ML-DSA needs 24 or later, or 21.0.13 or later.
 - [Apache Maven download (maven.apache.org)](https://maven.apache.org/download.cgi): needed to build. Download only
   from maven.apache.org or the mirrors it lists.
 - [JUnit 4](https://junit.org/junit4/): the test framework (4.13.1). Maven fetches it, so you don't install it.

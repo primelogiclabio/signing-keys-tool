@@ -33,10 +33,10 @@ import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
 /**
- * Tests of --type ml-dsa, the post-quantum pair (FIPS 204). ML-DSA is in the JDK from Java 24, so the tests that
- * make or load an ML-DSA key are skipped on older JVMs, unless the environment variable SIGNING_KEYS_REQUIRE_MLDSA
- * is "true" (as in CI on Java 25), when they fail instead. The tests of the command line, and of what an older JVM
- * says, run everywhere.
+ * Tests of --type ml-dsa, the post-quantum pair (FIPS 204). ML-DSA is in the JDK from Java 24, and in Java 21 from
+ * update 21.0.13, so the tests that make or load an ML-DSA key are skipped on other JVMs, unless the environment
+ * variable SIGNING_KEYS_REQUIRE_MLDSA is "true" (as in CI on Java 21 and 25), when they fail instead. The tests of
+ * the command line run everywhere, and those of what a JVM without ML-DSA says run only there.
  */
 public class MlDsaTest {
 
@@ -89,7 +89,7 @@ public class MlDsaTest {
             fail("This Java has no ML-DSA (Java " + System.getProperty("java.version")
                     + "), and SIGNING_KEYS_REQUIRE_MLDSA is true");
         }
-        Assume.assumeTrue("ML-DSA needs Java 24 or later", KeyFiles.mlDsaAvailable());
+        Assume.assumeTrue("this Java has no ML-DSA", KeyFiles.mlDsaAvailable());
     }
 
     /** Makes an ML-DSA pair, then clears what that printed. */
@@ -99,7 +99,7 @@ public class MlDsaTest {
         errBytes.reset();
     }
 
-    // ---- generate and check, on Java 24 or later ----
+    // ---- generate and check, on a Java with ML-DSA ----
 
     @Test
     public void generateMakesAnMlDsa65PairInTheUsualThreeFiles() throws Exception {
@@ -204,7 +204,7 @@ public class MlDsaTest {
         assertTrue(out(), out().contains(String.format("%064x", new BigInteger(1, digest))));
     }
 
-    /** What an app on Java 24 or later does with the files: load them by their standard encodings, sign, verify. */
+    /** What an app on a Java with ML-DSA does with the files: load them by their standard encodings, sign, verify. */
     @Test
     public void anAppLoadsTheFilesWithTheJdkAndVerifiesASignature() throws Exception {
         requireMlDsa();
@@ -249,7 +249,8 @@ public class MlDsaTest {
     public void withoutMlDsaGenerateSaysWhichJavaItNeedsAndWritesNothing() throws Exception {
         Assume.assumeFalse("this Java has ML-DSA", KeyFiles.mlDsaAvailable());
         assertEquals(1, run("generate", "--type", "ml-dsa", "--env", "prod", "--out", root()));
-        assertTrue(err(), err().contains("needs Java 24 or later"));
+        assertTrue(err(), err().contains("needs a Java with ML-DSA (FIPS 204): Java 24 or later, or Java 21 from"
+                + " update 21.0.13."));
         assertTrue(err(), err().contains("This is Java " + System.getProperty("java.version")));
         assertFalse(Files.exists(file("prod")));
     }
@@ -263,7 +264,7 @@ public class MlDsaTest {
 
         assertEquals(1, run("check", file("prod").toString()));
         assertTrue(err(), err().contains("the ML-DSA-87 key"));
-        assertTrue(err(), err().contains("needs Java 24 or later"));
+        assertTrue(err(), err().contains("needs a Java with ML-DSA"));
     }
 
     // ---- telling the key kinds apart, on any Java ----

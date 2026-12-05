@@ -4,7 +4,8 @@
      Two flavors from one source tree:
        X.Y.Z       for Java 21 and later: the default build, on JDK 21 or later
        X.Y.Z-jdk8  for Java 8 to 20: on JDK 8 (the jdk8 profile turns on by itself), or -Pjdk8 on a newer JDK
-     The code is the same; only the bytecode level differs. ML-DSA needs Java 24 or later at run time in both.
+     The code is the same; only the bytecode level differs. ML-DSA needs Java 24 or later, or Java 21 from
+     update 21.0.13, at run time in both.
 
      Releases are built by .github/workflows/release.yml from a vX.Y.Z tag that matches <revision>, with -Prelease:
        mvn -Prelease deploy -Drevision=X.Y.Z -Dchangelist=              (Java 21 flavor)

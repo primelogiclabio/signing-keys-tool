@@ -50,8 +50,9 @@ import java.util.regex.Pattern;
  * check() can warn before the pair runs out.
  *
  * A pair is RSA (SHA256withRSA, the RS256 of JWTs) or ML-DSA (FIPS 204, post-quantum). The files are the same
- * three for both; check() tells them apart by the algorithm in the public key. ML-DSA is in the JDK from Java 24,
- * reached only by its name, so this class still compiles and runs on Java 8 and says so when ML-DSA is missing.
+ * three for both; check() tells them apart by the algorithm in the public key. ML-DSA is in the JDK from Java 24, and
+ * in Java 21 from update 21.0.13. It is reached only by its name, so this class still compiles and runs on Java 8 and
+ * says so when ML-DSA is missing.
  */
 final class KeyFiles {
 
@@ -244,7 +245,10 @@ final class KeyFiles {
         return (int) ((Duration.between(now, RSA_DEPRECATED_FROM).toMillis() - 1) / MILLIS_PER_DAY);
     }
 
-    /** True when this JVM has ML-DSA (Java 24 or later). It is looked up by name, so older JVMs just say no. */
+    /**
+     * True when this JVM has ML-DSA: Java 24 or later, or Java 21 from update 21.0.13. It is looked up by name, so
+     * other JVMs just say no.
+     */
     static boolean mlDsaAvailable() {
         try {
             KeyPairGenerator.getInstance("ML-DSA-65");
@@ -259,8 +263,9 @@ final class KeyFiles {
     /** Fails with the Java version when this JVM has no ML-DSA. what names the key, for the message. */
     static void requireMlDsa(String what) throws FailException {
         if (!mlDsaAvailable()) {
-            throw new FailException(what + " needs Java 24 or later, which has ML-DSA (FIPS 204). This is Java "
-                    + System.getProperty("java.version") + " (" + System.getProperty("java.home") + ").");
+            throw new FailException(what + " needs a Java with ML-DSA (FIPS 204): Java 24 or later, or Java 21 from"
+                    + " update 21.0.13. This is Java " + System.getProperty("java.version")
+                    + " (" + System.getProperty("java.home") + ").");
         }
     }
 
