@@ -365,7 +365,7 @@ the tests, signs every file and deploys, for each jar, the jar, the pom, a sourc
 The two run one after the other, the Java 8 jar first. The repository refuses redeploys, so a version, once released,
 is never replaced.
 
-The version in `pom.xml` is `<revision>` plus `<changelist>`: `1.2.0` plus `-SNAPSHOT` between releases, and the
+The version in `pom.xml` is `<revision>` plus `<changelist>`: `1.3.0` plus `-SNAPSHOT` between releases, and the
 `jdk8` profile makes it `-jdk8-SNAPSHOT`. The release sets both from the tag.
 
 1. On a branch, make sure `<revision>` in `pom.xml` is the release, `X.Y.Z` (the workflow refuses a tag that doesn't
