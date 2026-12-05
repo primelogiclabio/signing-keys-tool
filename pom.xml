@@ -68,7 +68,7 @@
 
     <properties>
         <!-- The version is <revision><changelist>; the jdk8 profile adds -jdk8 to the changelist -->
-        <revision>1.2.0</revision>
+        <revision>1.3.0</revision>
         <changelist>-SNAPSHOT</changelist>
         <!-- The Java 21 flavor; the jdk8 profile switches to the Java 8 flavor -->
         <java.release>21</java.release>
