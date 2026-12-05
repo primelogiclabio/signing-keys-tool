@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.2.0 (unreleased)
+## 1.2.0 (2026-12-05)
 
 Post-quantum signing and the NIST deadlines for RSA ([NIST IR 8547](https://csrc.nist.gov/pubs/ir/8547/final):
 RSA signatures deprecated after 2030, disallowed after 2035).

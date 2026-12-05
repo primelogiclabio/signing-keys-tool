@@ -54,28 +54,30 @@ its owner, a read-back check, a fingerprint to compare copies, and expiry warnin
 
 ## Download
 
-Releases are published to `https://repo.primelogiclab.io/releases`, which anyone can read without signing in. Save the
-jar as `signing-keys-tool.jar`, the name the launchers look for, and take the launcher for your system from the
-release's tag:
+Releases are published to `https://repo.primelogiclab.io/releases`, which anyone can read without signing in. There
+are two jars (see [Requirements](#requirements)): `1.2.0` for Java 21 and later, and `1.2.0-jdk8` for Java 8 to 20.
+Save the jar as `signing-keys-tool.jar`, the name the launchers look for, and take the launcher for your system from
+the release's tag:
 
 ```
-curl -fL -o signing-keys-tool.jar https://repo.primelogiclab.io/releases/io/primelogiclab/tools/signing-keys-tool/1.1.0/signing-keys-tool-1.1.0.jar
-curl -fL -o signing-keys-tool.sh https://raw.githubusercontent.com/primelogiclabio/signing-keys-tool/v1.1.0/signing-keys-tool.sh
+curl -fL -o signing-keys-tool.jar https://repo.primelogiclab.io/releases/io/primelogiclab/tools/signing-keys-tool/1.2.0/signing-keys-tool-1.2.0.jar
+curl -fL -o signing-keys-tool.sh https://raw.githubusercontent.com/primelogiclabio/signing-keys-tool/v1.2.0/signing-keys-tool.sh
 chmod +x signing-keys-tool.sh
 ```
 
 On Windows, in PowerShell:
 
 ```
-Invoke-WebRequest https://repo.primelogiclab.io/releases/io/primelogiclab/tools/signing-keys-tool/1.1.0/signing-keys-tool-1.1.0.jar -OutFile signing-keys-tool.jar
-Invoke-WebRequest https://raw.githubusercontent.com/primelogiclabio/signing-keys-tool/v1.1.0/signing-keys-tool.cmd -OutFile signing-keys-tool.cmd
+Invoke-WebRequest https://repo.primelogiclab.io/releases/io/primelogiclab/tools/signing-keys-tool/1.2.0/signing-keys-tool-1.2.0.jar -OutFile signing-keys-tool.jar
+Invoke-WebRequest https://raw.githubusercontent.com/primelogiclabio/signing-keys-tool/v1.2.0/signing-keys-tool.cmd -OutFile signing-keys-tool.cmd
 ```
 
-The Maven coordinates are `io.primelogiclab.tools:signing-keys-tool:1.1.0`. Each file has an `.asc` signature and a
-`.sha1` checksum next to it. What each version changed is in [CHANGELOG.md](CHANGELOG.md).
+On Java 8 to 20, take the `-jdk8` jar instead:
+`https://repo.primelogiclab.io/releases/io/primelogiclab/tools/signing-keys-tool/1.2.0-jdk8/signing-keys-tool-1.2.0-jdk8.jar`.
 
-1.1.0 is a single jar that runs on Java 8 and later. From 1.2.0 on there are two: `X.Y.Z` for Java 21 and later, and
-`X.Y.Z-jdk8` for Java 8 to 20 (see [Requirements](#requirements)).
+The Maven coordinates are `io.primelogiclab.tools:signing-keys-tool:1.2.0` and `...:1.2.0-jdk8`. Each file has an
+`.asc` signature and a `.sha1` checksum next to it. What each version changed is in [CHANGELOG.md](CHANGELOG.md).
+Before 1.2.0 there was a single jar, for Java 8 and later.
 
 ## Build
 

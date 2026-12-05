@@ -5,7 +5,7 @@ per client: RSA, or post-quantum ML-DSA. It needs nothing but a JDK: no OpenSSL,
 
 - Package: `io.primelogiclab.tools.signingkeystool`
 - Maven: `io.primelogiclab.tools:signing-keys-tool`, published to `https://repo.primelogiclab.io/releases`. The latest
-  release is `1.1.0`. From `1.2.0` there are two jars: `1.2.0` for Java 21 and later, `1.2.0-jdk8` for Java 8 to 20.
+  release is `1.2.0`, in two jars: `1.2.0` for Java 21 and later, `1.2.0-jdk8` for Java 8 to 20.
 - License: MIT
 - Written: 2026-10-11
 
@@ -563,7 +563,7 @@ GnuPG and Maven Central don't take post-quantum keys yet.
 
 | Item | Value |
 |---|---|
-| Maven coordinates | `io.primelogiclab.tools:signing-keys-tool:X.Y.Z` (Java 21 and later) and `X.Y.Z-jdk8` (Java 8 to 20). Latest release: `1.1.0`, a single Java 8 jar. |
+| Maven coordinates | `io.primelogiclab.tools:signing-keys-tool:X.Y.Z` (Java 21 and later) and `X.Y.Z-jdk8` (Java 8 to 20). Latest release: `1.2.0` and `1.2.0-jdk8`. Up to 1.1.0 there was a single Java 8 jar. |
 | Published to | `https://repo.primelogiclab.io/releases` (Reposilite), readable without signing in |
 | Java package | `io.primelogiclab.tools.signingkeystool` |
 | Main class | `io.primelogiclab.tools.signingkeystool.SigningKeysTool` |
@@ -752,5 +752,4 @@ steps are in the README, under [Releasing](../README.md#releasing).
 
 ---
 
-*Signing Keys Tool: project documentation, written 2026-10-11 and updated 2026-12-05 for version 1.2.0 (not released
-yet). An HTML copy of this page is `signing-keys-tool.html` in the same folder.*
+*Signing Keys Tool: project documentation, written 2026-10-11 and updated 2026-12-05 for version 1.2.0. An HTML copy of this page is `signing-keys-tool.html` in the same folder.*
