@@ -85,6 +85,14 @@ public class OpenPgpTest {
         return new String(errBytes.toByteArray(), "UTF-8");
     }
 
+    /**
+     * Checks the tool's exit code. The call to run() is the argument, so it has finished before err() is read, and a
+     * wrong exit code shows what the tool printed on err.
+     */
+    private void assertExit(int expected, int actual) throws Exception {
+        assertEquals(err(), expected, actual);
+    }
+
     private void reset() {
         outBytes.reset();
         errBytes.reset();
@@ -101,7 +109,7 @@ public class OpenPgpTest {
 
     /** Makes a 3072-bit key (quicker than the default 4096) in env, valid for days, then clears the output. */
     private void generate(String env, int days) throws Exception {
-        assertEquals(err(), 0, run(PASSPHRASE, "generate", "--type", "openpgp", "--env", env, "--out", root(),
+        assertExit(0, run(PASSPHRASE, "generate", "--type", "openpgp", "--env", env, "--out", root(),
                 "--uid", UID, "--bits", "3072", "--days", String.valueOf(days)));
         reset();
     }
@@ -139,7 +147,7 @@ public class OpenPgpTest {
 
     @Test
     public void generateWritesArmoredPublicAndSecretKeys() throws Exception {
-        assertEquals(err(), 0, run(PASSPHRASE, "generate", "--type", "openpgp", "--env", "release", "--out", root(),
+        assertExit(0, run(PASSPHRASE, "generate", "--type", "openpgp", "--env", "release", "--out", root(),
                 "--uid", UID, "--bits", "3072"));
         Path pub = file("release", "signing-openpgp-public.asc");
         Path sec = file("release", "signing-openpgp-secret.asc");
@@ -157,14 +165,14 @@ public class OpenPgpTest {
 
     @Test
     public void theDefaultSizeIs4096Bits() throws Exception {
-        assertEquals(err(), 0, run(PASSPHRASE, "generate", "--type", "openpgp", "--env", "release", "--out", root(),
+        assertExit(0, run(PASSPHRASE, "generate", "--type", "openpgp", "--env", "release", "--out", root(),
                 "--uid", UID));
         assertTrue(out().contains("RSA 4096 bits"));
     }
 
     @Test
     public void theFingerprintIsTheSha1OfThePublicKeyPacket() throws Exception {
-        assertEquals(err(), 0, run(PASSPHRASE, "generate", "--type", "openpgp", "--env", "release", "--out", root(),
+        assertExit(0, run(PASSPHRASE, "generate", "--type", "openpgp", "--env", "release", "--out", root(),
                 "--uid", UID, "--bits", "3072"));
         byte[] block = OpenPgp.dearmor(read(file("release", "signing-openpgp-public.asc"))).data;
         OpenPgp.Packet key = OpenPgp.packets(block).get(0);
@@ -227,7 +235,7 @@ public class OpenPgpTest {
     @Test
     public void thePassphraseIsNeverPrinted() throws Exception {
         generate("release", 365);
-        assertEquals(err(), 0, run(PASSPHRASE, "check", "--type", "openpgp", "--env", "release", "--out", root()));
+        assertExit(0, run(PASSPHRASE, "check", "--type", "openpgp", "--env", "release", "--out", root()));
         assertEquals(1, run("wrong passphrase 42", "check", "--type", "openpgp", "--env", "release", "--out", root()));
         assertFalse(out().contains(PASSPHRASE) || err().contains(PASSPHRASE));
         assertFalse(out().contains("wrong passphrase 42") || err().contains("wrong passphrase 42"));
@@ -253,7 +261,7 @@ public class OpenPgpTest {
         assertEquals(0, asked.get());
         assertEquals(before, read(file("release", "signing-openpgp-secret.asc")));
 
-        assertEquals(err(), 0, run(PASSPHRASE, "generate", "--type", "openpgp", "--env", "release", "--out", root(),
+        assertExit(0, run(PASSPHRASE, "generate", "--type", "openpgp", "--env", "release", "--out", root(),
                 "--uid", UID, "--bits", "3072", "--force"));
         assertNotEquals(before, read(file("release", "signing-openpgp-secret.asc")));
     }
@@ -304,7 +312,7 @@ public class OpenPgpTest {
     @Test
     public void checkDecryptsTheSecretKeyWhenItHasThePassphrase() throws Exception {
         generate("release", 365);
-        assertEquals(err(), 0, run(PASSPHRASE, "check", "--type", "openpgp", "--env", "release", "--out", root()));
+        assertExit(0, run(PASSPHRASE, "check", "--type", "openpgp", "--env", "release", "--out", root()));
         assertTrue(out().contains("pair OK"));
         assertTrue(out().contains("user ID      " + UID));
         assertTrue(printed("fingerprint").matches("[0-9A-F]{40}"));
@@ -315,14 +323,14 @@ public class OpenPgpTest {
     @Test
     public void checkByFolderWorksToo() throws Exception {
         generate("release", 365);
-        assertEquals(err(), 0, run(PASSPHRASE, "check", "--type", "openpgp", file("release", "x").getParent().toString()));
+        assertExit(0, run(PASSPHRASE, "check", "--type", "openpgp", file("release", "x").getParent().toString()));
         assertTrue(out().contains("pair OK"));
     }
 
     @Test
     public void checkWithoutThePassphraseStillMatchesTheSecretKeyToThePublicKey() throws Exception {
         generate("release", 365);
-        assertEquals(err(), 0, run(null, "check", "--type", "openpgp", "--env", "release", "--out", root()));
+        assertExit(0, run(null, "check", "--type", "openpgp", "--env", "release", "--out", root()));
         assertTrue(out().contains("was not decrypted"));
     }
 
@@ -337,11 +345,11 @@ public class OpenPgpTest {
     public void checkAcceptsThePublicKeyAloneAndASingleFile() throws Exception {
         generate("release", 365);
         Files.delete(file("release", "signing-openpgp-secret.asc"));
-        assertEquals(err(), 0, run(null, "check", "--type", "openpgp", "--env", "release", "--out", root()));
+        assertExit(0, run(null, "check", "--type", "openpgp", "--env", "release", "--out", root()));
         assertTrue(out().contains("public key only"));
         reset();
         // A single .asc file needs no --type.
-        assertEquals(err(), 0, run(null, "check", file("release", "signing-openpgp-public.asc").toString()));
+        assertExit(0, run(null, "check", file("release", "signing-openpgp-public.asc").toString()));
         assertTrue(out().contains("user ID      " + UID));
     }
 
@@ -385,7 +393,7 @@ public class OpenPgpTest {
     @Test
     public void checkWarnsWhenThirtyDaysOrFewerAreLeft() throws Exception {
         generate("release", 60);
-        assertEquals(err(), 0, runAt(daysFromNow(30), null, "check", "--type", "openpgp", "--env", "release",
+        assertExit(0, runAt(daysFromNow(30), null, "check", "--type", "openpgp", "--env", "release",
                 "--out", root()));
         assertTrue(out().contains("(30 days left)"));
         assertTrue(err(), err().startsWith("warning: the key expires on "));
@@ -394,7 +402,7 @@ public class OpenPgpTest {
     @Test
     public void checkIsQuietWhenThirtyOneDaysAreLeft() throws Exception {
         generate("release", 60);
-        assertEquals(err(), 0, runAt(daysFromNow(29), null, "check", "--type", "openpgp", "--env", "release",
+        assertExit(0, runAt(daysFromNow(29), null, "check", "--type", "openpgp", "--env", "release",
                 "--out", root()));
         assertTrue(out().contains("(31 days left)"));
         assertEquals("", err());
@@ -410,10 +418,10 @@ public class OpenPgpTest {
 
     @Test
     public void theRsaPairIsStillTheDefault() throws Exception {
-        assertEquals(err(), 0, run(null, "generate", "--env", "prod", "--out", root()));
+        assertExit(0, run(null, "generate", "--env", "prod", "--out", root()));
         assertTrue(Files.exists(file("prod", "signing-private.pem")));
         assertEquals(0, asked.get());
-        assertEquals(err(), 0, run(null, "check", "--type", "rsa", "--env", "prod", "--out", root()));
+        assertExit(0, run(null, "check", "--type", "rsa", "--env", "prod", "--out", root()));
     }
 
     // ---- interoperability with GnuPG ----
@@ -433,7 +441,7 @@ public class OpenPgpTest {
     public void gpgImportsTheKeyChecksTheSelfSignatureAndVerifiesASignatureMadeWithIt() throws Exception {
         Gpg gpg = gpg();
         generate("release", 365);
-        assertEquals(err(), 0, run(null, "check", "--type", "openpgp", "--env", "release", "--out", root()));
+        assertExit(0, run(null, "check", "--type", "openpgp", "--env", "release", "--out", root()));
         String fingerprint = printed("fingerprint");
         Path folder = file("release", "x").getParent();
         try (Gpg.Home home = gpg.home()) {
@@ -507,13 +515,13 @@ public class OpenPgpTest {
             String fingerprint = line(home.ok(folder, null, "--with-colons", "--list-keys", "gpg@example.com"), "fpr:")
                     .split(":")[9];
 
-            assertEquals(err(), 0, run(null, "check", folder.resolve("made-public.asc").toString()));
+            assertExit(0, run(null, "check", folder.resolve("made-public.asc").toString()));
             assertEquals(fingerprint, printed("fingerprint"));
             assertTrue(out().contains("user ID      Gpg Made <gpg@example.com>"));
             assertTrue(printed("expires"), printed("expires").matches(".*\\((365|366) days left\\)"));
             reset();
 
-            assertEquals(err(), 0, run("gpg made it", "check", folder.resolve("made-secret.asc").toString()));
+            assertExit(0, run("gpg made it", "check", folder.resolve("made-secret.asc").toString()));
             assertTrue(out().contains("pair OK"));
             reset();
             assertEquals(1, run("wrong", "check", folder.resolve("made-secret.asc").toString()));

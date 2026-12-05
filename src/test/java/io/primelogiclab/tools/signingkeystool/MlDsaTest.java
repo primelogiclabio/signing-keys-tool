@@ -58,6 +58,14 @@ public class MlDsaTest {
         return new String(errBytes.toByteArray(), "UTF-8");
     }
 
+    /**
+     * Checks the tool's exit code. The call to run() is the argument, so it has finished before err() is read, and a
+     * wrong exit code shows what the tool printed on err.
+     */
+    private void assertExit(int expected, int actual) throws Exception {
+        assertEquals(err(), expected, actual);
+    }
+
     private String root() {
         return tmp.getRoot().getAbsolutePath();
     }
@@ -86,7 +94,7 @@ public class MlDsaTest {
 
     /** Makes an ML-DSA pair, then clears what that printed. */
     private void generate(String env) throws Exception {
-        assertEquals(err(), 0, run("generate", "--type", "ml-dsa", "--env", env, "--out", root()));
+        assertExit(0, run("generate", "--type", "ml-dsa", "--env", env, "--out", root()));
         outBytes.reset();
         errBytes.reset();
     }
@@ -96,7 +104,7 @@ public class MlDsaTest {
     @Test
     public void generateMakesAnMlDsa65PairInTheUsualThreeFiles() throws Exception {
         requireMlDsa();
-        assertEquals(err(), 0, run("generate", "--type", "ml-dsa", "--env", "prod", "--out", root()));
+        assertExit(0, run("generate", "--type", "ml-dsa", "--env", "prod", "--out", root()));
 
         assertEquals("-----BEGIN PRIVATE KEY-----", Files.readAllLines(file("prod", "signing-private.pem")).get(0));
         assertEquals("-----BEGIN PUBLIC KEY-----", Files.readAllLines(file("prod", "signing-public.pem")).get(0));
@@ -116,7 +124,7 @@ public class MlDsaTest {
     public void levelPicksTheParameterSet() throws Exception {
         requireMlDsa();
         for (String level : new String[] {"44", "87"}) {
-            assertEquals(err(), 0, run("generate", "--type", "ml-dsa", "--level", level, "--env", "l" + level,
+            assertExit(0, run("generate", "--type", "ml-dsa", "--level", level, "--env", "l" + level,
                     "--out", root()));
             assertTrue(out(), out().contains("ML-DSA-" + level + " (FIPS 204"));
             KeyFiles.Kind kind = KeyFiles.kindOf(der(file("l" + level, "signing-public.pem")));
@@ -128,7 +136,7 @@ public class MlDsaTest {
     @Test
     public void anMlDsaPairMayBeValidAfter2035() throws Exception {
         requireMlDsa();
-        assertEquals(err(), 0, run("generate", "--type", "ml-dsa", "--env", "prod", "--days", "3650", "--out", root()));
+        assertExit(0, run("generate", "--type", "ml-dsa", "--env", "prod", "--days", "3650", "--out", root()));
         assertTrue(out(), out().contains("(3650 days left)"));
         assertEquals("", err());
     }
@@ -137,14 +145,14 @@ public class MlDsaTest {
     public void checkTellsAnMlDsaPairFromAnRsaPairWithoutBeingTold() throws Exception {
         requireMlDsa();
         generate("pq");
-        assertEquals(err(), 0, run("generate", "--env", "rsa", "--days", "30", "--out", root()));
+        assertExit(0, run("generate", "--env", "rsa", "--days", "30", "--out", root()));
         outBytes.reset();
 
-        assertEquals(err(), 0, run("check", file("pq").toString()));
+        assertExit(0, run("check", file("pq").toString()));
         assertTrue(out(), out().contains("public key   ML-DSA-65"));
         assertTrue(out(), out().contains("pair OK"));
         outBytes.reset();
-        assertEquals(err(), 0, run("check", file("rsa").toString()));
+        assertExit(0, run("check", file("rsa").toString()));
         assertTrue(out(), out().contains("public key   RSA 3072 bits"));
     }
 
@@ -152,10 +160,10 @@ public class MlDsaTest {
     public void checkWithTypeInsistsOnThatKind() throws Exception {
         requireMlDsa();
         generate("pq");
-        assertEquals(err(), 0, run("generate", "--env", "rsa", "--days", "30", "--out", root()));
+        assertExit(0, run("generate", "--env", "rsa", "--days", "30", "--out", root()));
         errBytes.reset();
 
-        assertEquals(err(), 0, run("check", file("pq").toString(), "--type", "ml-dsa"));
+        assertExit(0, run("check", file("pq").toString(), "--type", "ml-dsa"));
         assertEquals(1, run("check", file("pq").toString(), "--type", "rsa"));
         assertTrue(err(), err().contains("is an ML-DSA public key, not RSA"));
         errBytes.reset();
@@ -169,7 +177,7 @@ public class MlDsaTest {
         generate("prod");
         Files.delete(file("prod", "signing-private.pem"));
 
-        assertEquals(err(), 0, run("check", file("prod").toString()));
+        assertExit(0, run("check", file("prod").toString()));
         assertTrue(out(), out().contains("public key only"));
     }
 

@@ -91,6 +91,14 @@ public class SigningKeysToolTest {
         return new String(errBytes.toByteArray(), "UTF-8");
     }
 
+    /**
+     * Checks the tool's exit code. The call to run() is the argument, so it has finished before err() is read, and a
+     * wrong exit code shows what the tool printed on err.
+     */
+    private void assertExit(int expected, int actual) throws Exception {
+        assertEquals(err(), expected, actual);
+    }
+
     /** The test's temporary folder, as a path to pass to --out. */
     private String root() {
         return tmp.getRoot().getAbsolutePath();
@@ -112,7 +120,7 @@ public class SigningKeysToolTest {
 
     /** Sets a test up with a pair, then clears what that printed so each test reads only its own output. */
     private void generate(String env) throws Exception {
-        assertEquals(err(), 0, run("generate", "--env", env, "--out", root()));
+        assertExit(0, run("generate", "--env", env, "--out", root()));
         outBytes.reset();
         errBytes.reset();
     }
@@ -121,7 +129,7 @@ public class SigningKeysToolTest {
 
     @Test
     public void generateWritesBothFilesInTheEnvironmentFolder() throws Exception {
-        assertEquals(err(), 0, run("generate", "--env", "prod", "--out", root()));
+        assertExit(0, run("generate", "--env", "prod", "--out", root()));
 
         Path privateKey = file("prod", "signing-private.pem");
         Path publicKey = file("prod", "signing-public.pem");
@@ -138,11 +146,11 @@ public class SigningKeysToolTest {
         String saved = System.getProperty("java.io.tmpdir");
         System.setProperty("java.io.tmpdir", root());
         try {
-            assertEquals(err(), 0, run("generate", "--env", "dev"));
+            assertExit(0, run("generate", "--env", "dev"));
             assertTrue(Files.exists(file("signing-keys", "dev", "signing-private.pem")));
             assertTrue(Files.exists(file("signing-keys", "dev", "signing-public.pem")));
             outBytes.reset();
-            assertEquals(err(), 0, run("check", "--env", "dev"));
+            assertExit(0, run("check", "--env", "dev"));
             assertTrue(out().contains("pair OK"));
         } finally {
             System.setProperty("java.io.tmpdir", saved);
@@ -151,7 +159,7 @@ public class SigningKeysToolTest {
 
     @Test
     public void aClientGetsItsOwnFolderUnderTheEnvironment() throws Exception {
-        assertEquals(err(), 0, run("generate", "--env", "prod", "--client", "acme", "--out", root()));
+        assertExit(0, run("generate", "--env", "prod", "--client", "acme", "--out", root()));
         assertTrue(Files.exists(file("prod", "acme", "signing-private.pem")));
         assertTrue(Files.exists(file("prod", "acme", "signing-public.pem")));
         assertFalse(Files.exists(file("prod", "signing-private.pem")));
@@ -159,14 +167,14 @@ public class SigningKeysToolTest {
 
     @Test
     public void nameChangesTheFileNames() throws Exception {
-        assertEquals(err(), 0, run("generate", "--env", "dev", "--name", "jwt-signing", "--out", root()));
+        assertExit(0, run("generate", "--env", "dev", "--name", "jwt-signing", "--out", root()));
         assertTrue(Files.exists(file("dev", "jwt-signing-private.pem")));
         assertTrue(Files.exists(file("dev", "jwt-signing-public.pem")));
     }
 
     @Test
     public void bitsChangesTheKeySize() throws Exception {
-        assertEquals(err(), 0, run("generate", "--env", "dev", "--bits", "2048", "--out", root()));
+        assertExit(0, run("generate", "--env", "dev", "--bits", "2048", "--out", root()));
         assertTrue(out().contains("RSA 2048 bits"));
     }
 
@@ -195,7 +203,7 @@ public class SigningKeysToolTest {
         generate("prod");
         byte[] before = Files.readAllBytes(file("prod", "signing-public.pem"));
 
-        assertEquals(err(), 0, run("generate", "--env", "prod", "--out", root(), "--force"));
+        assertExit(0, run("generate", "--env", "prod", "--out", root(), "--force"));
         assertFalse(Arrays.equals(before, Files.readAllBytes(file("prod", "signing-public.pem"))));
         assertEquals(0, run("check", file("prod").toString()));
     }
@@ -240,7 +248,7 @@ public class SigningKeysToolTest {
 
         // A private key file someone opened up to others is locked down again when the pair is replaced.
         Files.setPosixFilePermissions(file("prod", "signing-private.pem"), PosixFilePermissions.fromString("rw-r--r--"));
-        assertEquals(err(), 0, run("generate", "--env", "prod", "--out", root(), "--force"));
+        assertExit(0, run("generate", "--env", "prod", "--out", root(), "--force"));
         assertEquals("rw-------", PosixFilePermissions.toString(
                 Files.getPosixFilePermissions(file("prod", "signing-private.pem"))));
     }
@@ -263,9 +271,9 @@ public class SigningKeysToolTest {
     @Test
     public void checkPassesOnAGeneratedPairByFolderAndByEnvironment() throws Exception {
         generate("prod");
-        assertEquals(err(), 0, run("check", file("prod").toString()));
+        assertExit(0, run("check", file("prod").toString()));
         assertTrue(out().contains("pair OK"));
-        assertEquals(err(), 0, run("check", "--env", "prod", "--out", root()));
+        assertExit(0, run("check", "--env", "prod", "--out", root()));
     }
 
     @Test
@@ -307,7 +315,7 @@ public class SigningKeysToolTest {
         generate("prod");
         Files.delete(file("prod", "signing-private.pem"));
 
-        assertEquals(err(), 0, run("check", file("prod").toString()));
+        assertExit(0, run("check", file("prod").toString()));
         assertTrue(out().contains("public key only"));
         assertFalse(out().contains("pair OK"));
     }
@@ -343,7 +351,7 @@ public class SigningKeysToolTest {
 
     @Test
     public void generateWritesACertificateForThePublicKeyThatExpiresInFiveYears() throws Exception {
-        assertEquals(err(), 0, run("generate", "--env", "prod", "--client", "acme", "--out", root()));
+        assertExit(0, run("generate", "--env", "prod", "--client", "acme", "--out", root()));
 
         Path certFile = file("prod", "acme", "signing-cert.pem");
         assertEquals("-----BEGIN CERTIFICATE-----", firstLine(certFile));
@@ -357,7 +365,7 @@ public class SigningKeysToolTest {
 
     @Test
     public void daysSetsHowLongThePairIsValid() throws Exception {
-        assertEquals(err(), 0, run("generate", "--env", "dev", "--days", "30", "--out", root()));
+        assertExit(0, run("generate", "--env", "dev", "--days", "30", "--out", root()));
         assertTrue(out(), out().contains("(30 days left)"));
         long days = (certificate(file("dev", "signing-cert.pem")).getNotAfter().getTime() - System.currentTimeMillis()) / (24L * 60 * 60 * 1000);
         assertTrue("days " + days, days >= 29 && days <= 30);
@@ -375,7 +383,7 @@ public class SigningKeysToolTest {
     public void checkShowsTheExpiryAndIsQuietWhenItIsFarOff() throws Exception {
         generate("prod");
 
-        assertEquals(err(), 0, run("check", file("prod").toString()));
+        assertExit(0, run("check", file("prod").toString()));
         assertTrue(out(), out().contains("expires      "));
         assertTrue(out(), out().contains("(1825 days left)"));
         assertEquals("", err());
@@ -386,7 +394,7 @@ public class SigningKeysToolTest {
         generate("prod");
 
         // 1825 - 1795 = 30 days left: the first day with a warning.
-        assertEquals(err(), 0, runAt(daysFromNow(1795), "check", file("prod").toString()));
+        assertExit(0, runAt(daysFromNow(1795), "check", file("prod").toString()));
         assertTrue(out(), out().contains("(30 days left)"));
         assertTrue(err(), err().contains("warning: the key expires on"));
         assertTrue(err(), err().contains("in 30 days. Plan a new pair."));
@@ -398,7 +406,7 @@ public class SigningKeysToolTest {
 
         // 1825 - 1794 = 31 days left: the last day without a warning about the expiry. (That is after 2030, so
         // there is a warning about RSA itself; see checkWarnsAboutEveryRsaPairFrom2031.)
-        assertEquals(err(), 0, runAt(daysFromNow(1794), "check", file("prod").toString()));
+        assertExit(0, runAt(daysFromNow(1794), "check", file("prod").toString()));
         assertTrue(out(), out().contains("(31 days left)"));
         assertFalse(err(), err().contains("the key expires"));
     }
@@ -417,7 +425,7 @@ public class SigningKeysToolTest {
         generate("prod");
         Files.delete(file("prod", "signing-cert.pem"));
 
-        assertEquals(err(), 0, run("check", file("prod").toString()));
+        assertExit(0, run("check", file("prod").toString()));
         assertTrue(out(), out().contains("expires      unknown"));
         assertTrue(out().contains("pair OK"));
         assertEquals("", err());
@@ -428,7 +436,7 @@ public class SigningKeysToolTest {
         generate("prod");
         Files.delete(file("prod", "signing-private.pem"));
 
-        assertEquals(err(), 0, runAt(daysFromNow(1800), "check", file("prod").toString()));
+        assertExit(0, runAt(daysFromNow(1800), "check", file("prod").toString()));
         assertTrue(out(), out().contains("public key only"));
         assertTrue(err(), err().contains("warning: the key expires on"));
     }
@@ -466,7 +474,7 @@ public class SigningKeysToolTest {
         generate("prod");
         byte[] before = Files.readAllBytes(file("prod", "signing-cert.pem"));
 
-        assertEquals(err(), 0, run("generate", "--env", "prod", "--days", "60", "--out", root(), "--force"));
+        assertExit(0, run("generate", "--env", "prod", "--days", "60", "--out", root(), "--force"));
         assertFalse(Arrays.equals(before, Files.readAllBytes(file("prod", "signing-cert.pem"))));
         assertTrue(out(), out().contains("(60 days left)"));
     }
@@ -483,7 +491,7 @@ public class SigningKeysToolTest {
     @Test
     public void generateWarnsWhenAnRsaPairIsStillValidAfter2030() throws Exception {
         // The default 5 years from today runs past 2030.
-        assertEquals(err(), 0, run("generate", "--env", "prod", "--out", root()));
+        assertExit(0, run("generate", "--env", "prod", "--out", root()));
         assertTrue(err(), err().contains("warning: this RSA pair is valid until"));
         assertTrue(err(), err().contains("after 2030"));
         assertTrue(err(), err().contains("--type ml-dsa"));
@@ -492,7 +500,7 @@ public class SigningKeysToolTest {
     @Test
     public void generateIsQuietAboutAnRsaPairThatEndsBefore2031() throws Exception {
         Assume.assumeTrue(Instant.now().plus(Duration.ofDays(31)).isBefore(KeyFiles.RSA_DEPRECATED_FROM));
-        assertEquals(err(), 0, run("generate", "--env", "prod", "--days", "30", "--out", root()));
+        assertExit(0, run("generate", "--env", "prod", "--days", "30", "--out", root()));
         assertEquals("", err());
     }
 
@@ -528,7 +536,7 @@ public class SigningKeysToolTest {
         generate("prod");
         Clock in2031 = Clock.fixed(Instant.parse("2031-01-15T00:00:00Z"), ZoneOffset.UTC);
 
-        assertEquals(err(), 0, runAt(in2031, "check", file("prod").toString()));
+        assertExit(0, runAt(in2031, "check", file("prod").toString()));
         assertTrue(out(), out().contains("pair OK"));
         assertTrue(err(), err().contains("NIST deprecates RSA signatures after 2030"));
     }
