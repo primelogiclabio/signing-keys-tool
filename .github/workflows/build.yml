@@ -1,9 +1,13 @@
 name: Build
 
-# Builds and tests signing-keys-tool on Windows and Linux. The jars (the versioned one
-# from target/ and the signing-keys-tool.jar the launchers use) and the launchers
-# (signing-keys-tool.cmd and signing-keys-tool.sh) are kept as a download on the run,
-# so the tool can be tried without building it.
+# Builds and tests signing-keys-tool on Windows and Linux, in both flavors:
+#   Java 8   the X.Y.Z-jdk8 jar (Java 8 bytecode), built and tested on JDK 8
+#   Java 25  the X.Y.Z jar (Java 21 bytecode), built and tested on JDK 25, where the
+#            ML-DSA tests must run (ML-DSA is in the JDK from Java 24)
+#   Java 21  the X.Y.Z jar again, on Linux only, to test it on the oldest Java it is for
+# The jars (the versioned one from target/ and the signing-keys-tool.jar the launchers
+# use) and the launchers (signing-keys-tool.cmd and signing-keys-tool.sh) are kept as a
+# download on the run, one per flavor, so the tool can be tried without building it.
 #
 # It runs only when something that goes into the build changes: the source, the
 # pom, the launchers, .gitattributes (it sets the launchers' line endings) or this
@@ -36,6 +40,10 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-latest]
+        java: ['8', '25']
+        include:
+          - os: ubuntu-latest
+            java: '21'
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -43,7 +51,7 @@ jobs:
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: '8' # the oldest Java the tool supports
+          java-version: ${{ matrix.java }}
           cache: maven
 
       # Git for Windows brings GnuPG in its usr\bin, which is not always on the PATH.
@@ -60,18 +68,20 @@ jobs:
 
       # The OpenPGP tests import the generated key into GnuPG and sign and verify with it. gpg is
       # on both runners (Git for Windows brings it on Windows); this makes those tests fail rather
-      # than skip if it ever goes missing.
+      # than skip if it ever goes missing. On JDK 25 the ML-DSA tests must run too. On JDK 8 the
+      # jdk8 profile turns on by itself.
       - name: Build and test
         run: mvn -B -ntp package
         env:
           SIGNING_KEYS_REQUIRE_GPG: 'true'
+          SIGNING_KEYS_REQUIRE_MLDSA: ${{ matrix.java == '25' && 'true' || 'false' }}
 
-      # The jar is the same on both systems, so one run keeps it.
+      # A jar is the same on both systems, so one run per flavor keeps it.
       - name: Keep the jars and the launchers
-        if: matrix.os == 'ubuntu-latest'
+        if: matrix.os == 'ubuntu-latest' && matrix.java != '21'
         uses: actions/upload-artifact@v7
         with:
-          name: signing-keys-tool-${{ github.sha }}
+          name: signing-keys-tool-${{ matrix.java == '8' && 'jdk8' || 'java21' }}-${{ github.sha }}
           path: |
             target/signing-keys-tool-*.jar
             signing-keys-tool.jar
@@ -84,5 +94,5 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: test-reports-${{ matrix.os }}
+          name: test-reports-${{ matrix.os }}-java${{ matrix.java }}
           path: target/surefire-reports

@@ -23,6 +23,8 @@ import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.Arrays;
 
 import org.junit.Assume;
@@ -128,7 +130,7 @@ public class SigningKeysToolTest {
         assertEquals("-----BEGIN PRIVATE KEY-----", firstLine(privateKey));
         assertEquals("-----BEGIN PUBLIC KEY-----", firstLine(publicKey));
         assertTrue(out().contains("pair OK"));
-        assertTrue(out().contains("RSA 2048 bits"));
+        assertTrue(out().contains("RSA 3072 bits"));
     }
 
     @Test
@@ -164,8 +166,8 @@ public class SigningKeysToolTest {
 
     @Test
     public void bitsChangesTheKeySize() throws Exception {
-        assertEquals(err(), 0, run("generate", "--env", "dev", "--bits", "3072", "--out", root()));
-        assertTrue(out().contains("RSA 3072 bits"));
+        assertEquals(err(), 0, run("generate", "--env", "dev", "--bits", "2048", "--out", root()));
+        assertTrue(out().contains("RSA 2048 bits"));
     }
 
     @Test
@@ -331,6 +333,7 @@ public class SigningKeysToolTest {
     public void checkRejectsOptionsMeantForGenerate() throws Exception {
         assertEquals(2, run("check", root(), "--force"));
         assertEquals(2, run("check", root(), "--bits", "2048"));
+        assertEquals(2, run("check", root(), "--level", "65"));
         assertEquals(2, run("check", root(), "--days", "30"));
         assertEquals(2, run("check", root(), "--env", "prod"));
         assertEquals(2, run("check"));
@@ -393,10 +396,11 @@ public class SigningKeysToolTest {
     public void checkIsQuietWhenThirtyOneDaysAreLeft() throws Exception {
         generate("prod");
 
-        // 1825 - 1794 = 31 days left: the last day without a warning.
+        // 1825 - 1794 = 31 days left: the last day without a warning about the expiry. (That is after 2030, so
+        // there is a warning about RSA itself; see checkWarnsAboutEveryRsaPairFrom2031.)
         assertEquals(err(), 0, runAt(daysFromNow(1794), "check", file("prod").toString()));
         assertTrue(out(), out().contains("(31 days left)"));
-        assertEquals("", err());
+        assertFalse(err(), err().contains("the key expires"));
     }
 
     @Test
@@ -472,6 +476,68 @@ public class SigningKeysToolTest {
         int before = keystoreFolders();
         generate("prod");
         assertEquals(before, keystoreFolders());
+    }
+
+    // ---- RSA and the NIST deadlines (NIST IR 8547: deprecated after 2030, disallowed after 2035) ----
+
+    @Test
+    public void generateWarnsWhenAnRsaPairIsStillValidAfter2030() throws Exception {
+        // The default 5 years from today runs past 2030.
+        assertEquals(err(), 0, run("generate", "--env", "prod", "--out", root()));
+        assertTrue(err(), err().contains("warning: this RSA pair is valid until"));
+        assertTrue(err(), err().contains("after 2030"));
+        assertTrue(err(), err().contains("--type ml-dsa"));
+    }
+
+    @Test
+    public void generateIsQuietAboutAnRsaPairThatEndsBefore2031() throws Exception {
+        Assume.assumeTrue(Instant.now().plus(Duration.ofDays(31)).isBefore(KeyFiles.RSA_DEPRECATED_FROM));
+        assertEquals(err(), 0, run("generate", "--env", "prod", "--days", "30", "--out", root()));
+        assertEquals("", err());
+    }
+
+    @Test
+    public void generateRefusesAnRsaPairThatWouldBeValidAfter2035() throws Exception {
+        assertEquals(2, run("generate", "--env", "prod", "--days", "3650", "--out", root()));
+        assertTrue(err(), err().contains("after 2035"));
+        assertTrue(err(), err().contains("--type ml-dsa"));
+        assertFalse(Files.exists(file("prod")));
+    }
+
+    @Test
+    public void generateRefusesEveryRsaPairAfter2035() throws Exception {
+        Clock in2036 = Clock.fixed(Instant.parse("2036-02-01T00:00:00Z"), ZoneOffset.UTC);
+        assertEquals(2, runAt(in2036, "generate", "--env", "prod", "--days", "30", "--out", root()));
+        assertTrue(err(), err().contains("no new RSA pair can be made"));
+        assertFalse(Files.exists(file("prod")));
+    }
+
+    @Test
+    public void theLongestRsaPairEndsOnTheLastDayOf2035() throws Exception {
+        assertEquals(1, KeyFiles.maxRsaDays(Instant.parse("2035-12-30T00:00:00Z")));
+        assertEquals(0, KeyFiles.maxRsaDays(Instant.parse("2035-12-31T12:00:00Z")));
+        assertEquals(0, KeyFiles.maxRsaDays(Instant.parse("2036-01-01T00:00:00Z")));
+        assertEquals(3313, KeyFiles.maxRsaDays(Instant.parse("2026-12-05T00:00:00Z")));
+        assertEquals("never more than --days allows", KeyFiles.MAX_DAYS, KeyFiles.maxRsaDays(Instant.parse("2020-01-01T00:00:00Z")));
+        assertEquals(1487, KeyFiles.daysToRsaDeprecation(Instant.parse("2026-12-05T00:00:00Z")));
+        assertEquals(0, KeyFiles.daysToRsaDeprecation(Instant.parse("2031-01-01T00:00:00Z")));
+    }
+
+    @Test
+    public void checkWarnsAboutEveryRsaPairFrom2031() throws Exception {
+        generate("prod");
+        Clock in2031 = Clock.fixed(Instant.parse("2031-01-15T00:00:00Z"), ZoneOffset.UTC);
+
+        assertEquals(err(), 0, runAt(in2031, "check", file("prod").toString()));
+        assertTrue(out(), out().contains("pair OK"));
+        assertTrue(err(), err().contains("NIST deprecates RSA signatures after 2030"));
+    }
+
+    @Test
+    public void levelIsForMlDsaOnly() throws Exception {
+        assertEquals(2, run("generate", "--env", "dev", "--level", "65", "--out", root()));
+        assertTrue(err(), err().contains("--level is for --type ml-dsa only"));
+        assertFalse(Files.exists(file("dev")));
     }
 
     // ---- the command line ----

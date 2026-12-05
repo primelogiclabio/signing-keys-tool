@@ -16,3 +16,6 @@ signing-keys-tool.jar
 .settings/
 .project
 .classpath
+
+# flatten-maven-plugin writes this; the published pom is made from it
+.flattened-pom.xml
